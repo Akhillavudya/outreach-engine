@@ -17,8 +17,9 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | ----- | ---------------------------------- | ----------- |
 | 0     | Foundation                         | shipped     |
 | 1     | Data model, tenancy, auth          | shipped     |
-| 2     | Lead ingestion                     | next        |
-| 3–10  | See `PLAN.md` §8                   | not started |
+| 2     | Lead ingestion                     | shipped     |
+| 3     | Lead database UI                   | next        |
+| 4–10  | See `PLAN.md` §8                   | not started |
 
 ## Requirements
 
@@ -112,6 +113,48 @@ in Phase 5.
 
 Without `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` the app still boots, builds and
 tests; `/login` explains what is missing instead of failing on a dead button.
+
+### Lead ingestion
+
+Leads enter through the `LeadSource` interface (`src/server/leads/sources/`).
+Three adapters are installed:
+
+| Adapter  | How it works                                                              |
+| -------- | ------------------------------------------------------------------------- |
+| `csv`    | Upload → column mapping → validation preview → confirm → background import |
+| `manual` | One prospect at a time, from `/leads/new`                                  |
+| `places` | Local businesses by category and area, via OpenStreetMap                   |
+
+**Nothing reads LinkedIn.** `PLAN.md` §3.1 forbids scraping or headless
+automation, so `linkedinUrl` is stored as a plain field on every adapter and the
+operator opens it in their own browser. The `manual` adapter is the sanctioned
+path for a profile the operator found themselves; profile context reaches the AI
+only by being pasted into the lead's notes.
+
+Whichever adapter found them, every lead goes through one pipeline
+(`src/server/leads/ingest.ts`):
+
+```
+normalise → suppression → duplicates → companies → tags → verification → insert
+```
+
+Suppression is first because §3.2 makes it absolute, and verification is last
+because it is the only step that costs a network call. Duplicates are decided on
+a normalised email and a canonicalised LinkedIn URL — the two columns the schema
+makes unique per workspace — so `Ops@Example.com` and
+`linkedin.com/in/jane?trk=search` do not become second copies of someone. §4's
+soft key (company domain + name) is *reported* as a possible duplicate and never
+enforced; that judgement is the operator's.
+
+Every rejected, duplicated or suppressed row is named in a CSV you can download
+from the import summary. `tests/integration/lead-import.test.ts` is the proof:
+importing the same 500-row file twice creates 500 leads and reports 500
+duplicates, and every malformed row comes back with the physical line number it
+occupies in the file.
+
+Local-business search needs `OSM_CONTACT_EMAIL` set — OpenStreetMap's usage
+policy requires a contact address in every request, and the adapter reports
+itself as unconfigured rather than sending an anonymous one.
 
 ### Rules enforced by tooling, not by memory
 

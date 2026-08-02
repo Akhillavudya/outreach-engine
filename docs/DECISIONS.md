@@ -157,3 +157,88 @@ against a schema the compiler already checked, and nothing in the erased region
 can bypass the workspace filter, which is applied by `scopeWhere` on the same
 erased handle. The alternative — 22 hand-written repositories — would triple
 the surface area that has to be kept correct as tables are added.
+
+---
+
+## D11 — `imports` carries four columns beyond §4's list
+
+**`PLAN.md` §4 says:** `imports` — workspaceId, filename, rowCount,
+createdCount, duplicateCount, errorCount, mapping, status, errorReportUrl.
+
+**Built:** those, plus `rawCsv`, `errors`, `processedCount` and
+`suppressedCount` (migration `0002`).
+
+Each exists because §8 Phase 2 asks for something the original column list
+cannot express:
+
+- **`rawCsv`** — "upload → column mapping UI → validation preview → confirm"
+  spans several requests, so the file has to survive between them. The
+  alternatives were a blob store (nothing in the free-tier stack has one) or
+  posting the parsed rows back from the browser on confirm, which would let the
+  confirmed content differ from the previewed content. It is set to `null` the
+  moment the run ends: §3.2's purge cannot be honest while a second, unindexed
+  copy of every address sits in a column no lead deletion reaches.
+- **`errors`** — "downloadable error report". The report is rendered from this;
+  `errorReportUrl` only points at the route that renders it. Bounded by
+  `MAX_STORED_ERRORS` so a file that is wrong on every line cannot turn one row
+  into a huge document. The *counts* stay exact when it truncates.
+- **`processedCount`** — "background import with progress". `processedCount /
+  rowCount` is the progress bar; the four outcome counters cannot supply it,
+  because a row that is still being worked on has not landed in any of them.
+- **`suppressedCount`** — §3.2 refusals are not errors. Folding them into
+  `errorCount` would tell the operator they made a mistake when in fact the
+  system protected them, and that distinction is the whole point of the
+  suppression list.
+
+---
+
+## D12 — The error report is a route handler, not a Server Action
+
+**`PLAN.md` §2 says:** REST route handlers under `/api/` only for webhooks, the
+tracking pixel, and the unsubscribe endpoint.
+
+**Built:** a fourth — `GET /api/imports/[id]/errors`.
+
+A Server Action returns a value to React. It cannot set `Content-Disposition`,
+and a file download is a response, not a value. The alternative — shipping every
+rejected row to the browser and building a Blob there — would move personal data
+into client memory for no gain.
+
+It is not a loophole in the tenancy rule: the handler authenticates, resolves
+the id through `scopedDb`, and therefore 404s on an id belonging to another
+workspace rather than leaking one operator's rejected prospects to another. The
+response is `Cache-Control: no-store, private`.
+
+---
+
+## D13 — The CSV parser is written here rather than taken from npm
+
+Phase 2's Definition of Done requires that "malformed rows are reported, never
+silently dropped". That needs a parser that reports the *physical line* of every
+record — including records containing quoted newlines, where the line number and
+the record ordinal diverge — and that hands back a ragged row intact so the
+validator can say "expected 6 columns, got 4".
+
+The popular libraries either renumber after multi-line fields, silently pad or
+drop ragged rows, or surface them through an out-of-band error callback that is
+awkward to pair back to the row it came from. `src/server/leads/csv/parse.ts` is
+about 150 lines, covered by 20 unit tests, and has no dependencies.
+
+---
+
+## D14 — Verification never returns `catch_all`
+
+`emailStatus` carries `catch_all` per §4, and the DNS verifier
+(`src/server/leads/verification/dns.ts`) never produces it.
+
+Detecting a catch-all domain requires an SMTP `RCPT TO` probe against a
+deliberately fake address — opening a connection to a stranger's mail server and
+pretending to send. That is how a source IP gets blocklisted, which is the exact
+outcome §3.3 exists to prevent. A commercial verifier does this from its own
+infrastructure, and that is a large part of what the money buys.
+
+The verifier's honest claim is therefore one-sided: it proves an address
+**cannot** receive mail, never that it can. `valid` means "the domain accepts
+mail; the mailbox is unproven", and the reason string says so. The enum value
+stays in the schema for when a paid verifier is installed behind the same
+`EmailVerifier` interface.

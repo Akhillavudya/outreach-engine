@@ -15,6 +15,13 @@
       "when": 1785678496744,
       "tag": "0001_deep_maggott",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785691800373,
+      "tag": "0002_slow_molten_man",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,268 @@
+import type { z } from "zod";
+
+/**
+ * The one place `fetch` is called — `PLAN.md` §0 rule 6: "Every external call
+ * is fallible. Anything that touches the network goes through a typed client
+ * with timeout, retry policy, and error mapping. No bare `fetch` in application
+ * code."
+ *
+ * An ESLint rule bans `fetch` everywhere except `src/server/clients/**`, so
+ * this file and its siblings are the whole network surface of the application.
+ *
+ * What "typed" means here: the response is parsed with the caller's Zod schema
+ * before it is returned (§0 rule 8), so a provider that changes its payload
+ * produces a named `invalid_response` failure at the boundary rather than an
+ * `undefined` three call frames away.
+ */
+
+export type HttpErrorKind =
+  | "timeout"
+  | "network"
+  | "rate_limited"
+  | "server"
+  | "client"
+  | "invalid_response"
+  | "aborted";
+
+export class HttpError extends Error {
+  constructor(
+    message: string,
+    readonly kind: HttpErrorKind,
+    readonly context: {
+      url: string;
+      status?: number;
+      attempts: number;
+      retryAfterMs?: number;
+    },
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = "HttpError";
+  }
+
+  /** Whether trying again later could plausibly succeed. */
+  get retryable(): boolean {
+    return (
+      this.kind === "timeout" ||
+      this.kind === "network" ||
+      this.kind === "rate_limited" ||
+      this.kind === "server"
+    );
+  }
+}
+
+export interface RetryPolicy {
+  /** Total attempts including the first. `1` disables retrying. */
+  attempts: number;
+  /** First backoff, doubled each attempt. */
+  baseDelayMs: number;
+  maxDelayMs: number;
+}
+
+export const DEFAULT_RETRY: RetryPolicy = {
+  attempts: 3,
+  baseDelayMs: 500,
+  maxDelayMs: 8_000,
+};
+
+export interface HttpClientOptions {
+  baseUrl?: string;
+  /**
+   * Sent on every request. Nominatim's usage policy *requires* an identifying
+   * User-Agent, so this is not decoration — see `src/server/clients/nominatim.ts`.
+   */
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retry?: Partial<RetryPolicy>;
+  /**
+   * Minimum gap between requests from this client. The public OSM endpoints are
+   * shared infrastructure with no SLA (`docs/FREE_TIER.md`); a client that
+   * bursts against them gets the whole project blocked, not throttled.
+   */
+  minIntervalMs?: number;
+  /** Injected in tests. Defaults to global `fetch`. */
+  fetchImpl?: typeof fetch;
+  /** Injected in tests so backoff does not make the suite slow. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface RequestOptions<T> {
+  path: string;
+  method?: "GET" | "POST";
+  query?: Record<string, string | number | undefined>;
+  body?: string;
+  headers?: Record<string, string>;
+  /** Parsed before the value is returned. */
+  schema: z.ZodType<T>;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+const defaultSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `Retry-After` is either seconds or an HTTP date. Both appear in the wild. */
+function parseRetryAfter(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(header);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+/**
+ * Full jitter (AWS's term): a random delay in `[0, backoff]` rather than the
+ * backoff itself. Fixed backoff synchronises every retrying client onto the
+ * same instant, which is how a recovering server gets knocked over again.
+ */
+function backoffMs(attempt: number, policy: RetryPolicy): number {
+  const ceiling = Math.min(policy.baseDelayMs * 2 ** (attempt - 1), policy.maxDelayMs);
+  return Math.random() * ceiling;
+}
+
+export interface HttpClient {
+  request<T>(options: RequestOptions<T>): Promise<T>;
+}
+
+export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
+  const retry: RetryPolicy = { ...DEFAULT_RETRY, ...options.retry };
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const doFetch = options.fetchImpl ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
+  const minIntervalMs = options.minIntervalMs ?? 0;
+
+  // Serialises the throttle so concurrent callers queue rather than all read
+  // the same `lastRequestAt` and fire together.
+  let gate: Promise<void> = Promise.resolve();
+  let lastRequestAt = 0;
+
+  async function throttle(): Promise<void> {
+    if (minIntervalMs <= 0) return;
+    const previous = gate;
+    let release = (): void => {};
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    const wait = lastRequestAt + minIntervalMs - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastRequestAt = Date.now();
+    release();
+  }
+
+  function buildUrl(path: string, query?: RequestOptions<unknown>["query"]): string {
+    const url = new URL(path, options.baseUrl);
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+    return url.toString();
+  }
+
+  return {
+    async request<T>(request: RequestOptions<T>): Promise<T> {
+      const url = buildUrl(request.path, request.query);
+      const deadline = request.timeoutMs ?? timeoutMs;
+      let lastError: HttpError | undefined;
+
+      for (let attempt = 1; attempt <= retry.attempts; attempt += 1) {
+        if (request.signal?.aborted) {
+          throw new HttpError("Request cancelled.", "aborted", {
+            url,
+            attempts: attempt,
+          });
+        }
+
+        await throttle();
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error("timeout")), deadline);
+        const forward = () => controller.abort(request.signal?.reason);
+        request.signal?.addEventListener("abort", forward, { once: true });
+
+        try {
+          const response = await doFetch(url, {
+            method: request.method ?? "GET",
+            headers: { ...options.headers, ...request.headers },
+            body: request.body,
+            signal: controller.signal,
+          });
+
+          if (!response.ok) {
+            const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+            const kind: HttpErrorKind =
+              response.status === 429
+                ? "rate_limited"
+                : response.status >= 500
+                  ? "server"
+                  : "client";
+
+            lastError = new HttpError(
+              `${request.method ?? "GET"} ${url} failed with ${response.status}.`,
+              kind,
+              { url, status: response.status, attempts: attempt, retryAfterMs },
+            );
+
+            // A 4xx that is not 429 will fail identically next time.
+            if (kind === "client") throw lastError;
+            if (attempt < retry.attempts) {
+              await sleep(retryAfterMs ?? backoffMs(attempt, retry));
+              continue;
+            }
+            throw lastError;
+          }
+
+          const payload: unknown = await response.json();
+          const parsed = request.schema.safeParse(payload);
+          if (!parsed.success) {
+            // Not retryable: the provider answered, the answer was the wrong
+            // shape, and asking again gets the same wrong shape.
+            throw new HttpError(
+              `${url} returned an unexpected payload: ${parsed.error.issues
+                .map((issue) => `${issue.path.join(".") || "(root)"} ${issue.message}`)
+                .join("; ")}`,
+              "invalid_response",
+              { url, status: response.status, attempts: attempt },
+              { cause: parsed.error },
+            );
+          }
+
+          return parsed.data;
+        } catch (cause) {
+          if (cause instanceof HttpError) throw cause;
+
+          if (request.signal?.aborted) {
+            throw new HttpError("Request cancelled.", "aborted", {
+              url,
+              attempts: attempt,
+            });
+          }
+
+          const timedOut = controller.signal.aborted;
+          lastError = new HttpError(
+            timedOut
+              ? `${url} did not respond within ${deadline}ms.`
+              : `${url} could not be reached.`,
+            timedOut ? "timeout" : "network",
+            { url, attempts: attempt },
+            { cause },
+          );
+
+          if (attempt < retry.attempts) {
+            await sleep(backoffMs(attempt, retry));
+            continue;
+          }
+          throw lastError;
+        } finally {
+          clearTimeout(timer);
+          request.signal?.removeEventListener("abort", forward);
+        }
+      }
+
+      /* c8 ignore next 3 -- the loop always returns or throws; this satisfies
+         the compiler's control-flow analysis rather than describing a state. */
+      throw (
+        lastError ?? new HttpError("Request failed.", "network", { url, attempts: 0 })
+      );
+    },
+  };
+}

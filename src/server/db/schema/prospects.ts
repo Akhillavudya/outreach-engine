@@ -202,6 +202,15 @@ export const leadTags = pgTable(
   ],
 );
 
+/**
+ * One CSV import run — `PLAN.md` §4, extended for Phase 2. See `DECISIONS.md`
+ * D11 for why the four columns beyond §4's list exist.
+ *
+ * The row is the whole state machine for an import: it holds the file between
+ * preview and confirm, the counters the progress UI polls, and the per-row
+ * errors the downloadable report is rendered from. Nothing about an import
+ * lives in memory between requests.
+ */
 export const imports = pgTable(
   "imports",
   {
@@ -212,11 +221,38 @@ export const imports = pgTable(
     createdCount: integer().notNull().default(0),
     duplicateCount: integer().notNull().default(0),
     errorCount: integer().notNull().default(0),
+    /**
+     * §3.2: rows whose address is already suppressed are refused at import.
+     * Counted apart from `errorCount` because the row is not malformed — the
+     * operator is being told the system protected them, not that they made a
+     * mistake.
+     */
+    suppressedCount: integer().notNull().default(0),
+    /** Rows consumed so far. `processedCount / rowCount` is the progress bar. */
+    processedCount: integer().notNull().default(0),
     /** Operator's column mapping, replayable for a re-import. */
     mapping: jsonb(),
+    /**
+     * The uploaded file, held between preview and confirm.
+     *
+     * Stored here rather than in a blob store (none of the free-tier stack has
+     * one) or in the client (a 50k-row file is not a form field). Cleared the
+     * moment the run finishes: §3.2's purge cannot be honest while a second,
+     * unreferenced copy of every address sits in this column.
+     */
+    rawCsv: text(),
+    /**
+     * Per-row rejections, rendered as the downloadable report. Bounded — see
+     * `MAX_STORED_ERRORS` in `src/server/leads/import/run.ts` — so that a file
+     * that is wrong on every line cannot turn one row into a huge document.
+     */
+    errors: jsonb(),
     status: importStatus().notNull().default("pending"),
     errorReportUrl: text(),
     ...timestamps,
   },
-  (t) => [index("imports_workspace_idx").on(t.workspaceId)],
+  (t) => [
+    index("imports_workspace_idx").on(t.workspaceId),
+    index("imports_workspace_created_idx").on(t.workspaceId, t.createdAt),
+  ],
 );

@@ -15,8 +15,8 @@ export const metadata = { title: "Status" };
 
 const phases = [
   { id: 0, name: "Foundation", state: "done" },
-  { id: 1, name: "Data model, tenancy, auth", state: "active" },
-  { id: 2, name: "Lead ingestion", state: "pending" },
+  { id: 1, name: "Data model, tenancy, auth", state: "done" },
+  { id: 2, name: "Lead ingestion", state: "active" },
   { id: 3, name: "Lead database UI", state: "pending" },
   { id: 4, name: "AI personalisation", state: "pending" },
   { id: 5, name: "Sending engine", state: "pending" },
@@ -56,7 +56,7 @@ export default async function StatusPage() {
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">OutreachEngine</h1>
-          <Badge variant="outline">phase 1</Badge>
+          <Badge variant="outline">phase 2</Badge>
         </div>
         <p className="max-w-prose text-sm text-muted-foreground">
           Single-operator outreach system. The metric this product optimises is{" "}
@@ -83,16 +83,21 @@ export default async function StatusPage() {
               <dt className="text-muted-foreground">Role</dt>
               <dd className="font-mono">{session.user.role}</dd>
             </dl>
-            <form
-              action={async () => {
-                "use server";
-                await signOut({ redirectTo: "/login" });
-              }}
-            >
-              <Button type="submit" variant="outline" size="sm">
-                Sign out
+            <div className="flex items-center gap-2">
+              <Button size="sm" render={<Link href="/leads" />}>
+                Leads
               </Button>
-            </form>
+              <form
+                action={async () => {
+                  "use server";
+                  await signOut({ redirectTo: "/login" });
+                }}
+              >
+                <Button type="submit" variant="outline" size="sm">
+                  Sign out
+                </Button>
+              </form>
+            </div>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
