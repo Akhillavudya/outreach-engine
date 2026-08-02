@@ -38,7 +38,14 @@ export const MAX_STORED_ERRORS = 2_000;
 /** Rows per database round trip. Large enough to batch, small enough to show progress. */
 const CHUNK_SIZE = 200;
 
-export type ImportIssueKind = "invalid" | "duplicate" | "suppressed" | "warning";
+/**
+ * `possible_duplicate` is the odd one out: the row *was* imported. It is here
+ * because §4's soft key is a judgement for the operator, and a count on the
+ * preview screen with no way to find out which rows it refers to is not a
+ * judgement they can actually make.
+ */
+export type ImportIssueKind =
+  "invalid" | "duplicate" | "possible_duplicate" | "suppressed" | "warning";
 
 export interface ImportIssue {
   line: number;
@@ -51,7 +58,7 @@ export interface ImportIssue {
 
 export const importIssueSchema = z.object({
   line: z.number().int(),
-  kind: z.enum(["invalid", "duplicate", "suppressed", "warning"]),
+  kind: z.enum(["invalid", "duplicate", "possible_duplicate", "suppressed", "warning"]),
   detail: z.string(),
   email: z.string().nullable(),
   name: z.string().nullable(),
@@ -90,6 +97,8 @@ export interface ImportSummary {
   duplicateCount: number;
   suppressedCount: number;
   errorCount: number;
+  /** Imported anyway — §4's soft key, for the operator to review. */
+  possibleDuplicateCount: number;
   status: "completed" | "failed";
   error?: string;
 }
@@ -165,6 +174,13 @@ export async function runImport(
   let duplicates = 0;
   let suppressedCount = 0;
   let errors = 0;
+  /**
+   * Not persisted to a column, unlike the others. These rows imported
+   * successfully, so they belong in the report rather than in a tally the
+   * progress screen would have to explain — and the report link already
+   * appears whenever there is anything in it.
+   */
+  let possibleDuplicates = 0;
 
   const flushProgress = async (): Promise<void> => {
     await data.imports.update(
@@ -217,6 +233,17 @@ export async function runImport(
                 line: entry.row.line,
                 kind: "warning",
                 detail: warning.message,
+                email,
+                name,
+              });
+            }
+            if (outcome.possibleDuplicate) {
+              possibleDuplicates += 1;
+              record({
+                line: entry.row.line,
+                kind: "possible_duplicate",
+                detail:
+                  "Imported. Another lead with the same name at the same company already exists — check whether this is the same person under a second address.",
                 email,
                 name,
               });
@@ -322,6 +349,7 @@ export async function runImport(
       duplicateCount: duplicates,
       suppressedCount,
       errorCount: errors,
+      possibleDuplicateCount: possibleDuplicates,
       status: "completed",
     };
   } catch (cause) {
@@ -355,6 +383,7 @@ export async function runImport(
       duplicateCount: duplicates,
       suppressedCount,
       errorCount: errors,
+      possibleDuplicateCount: possibleDuplicates,
       status: "failed",
       error: message,
     };

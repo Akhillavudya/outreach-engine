@@ -27,6 +27,7 @@ const KIND_LABELS: Record<string, string> = {
   duplicate: "Not imported — duplicate",
   suppressed: "Not imported — suppressed",
   warning: "Imported with a warning",
+  possible_duplicate: "Imported — review, possible duplicate",
 };
 
 export async function GET(

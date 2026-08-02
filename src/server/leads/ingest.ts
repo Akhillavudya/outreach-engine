@@ -4,6 +4,7 @@ import type { TenantInsert } from "@/server/db/tenancy";
 import {
   companyKey,
   findExistingLeads,
+  findSoftDuplicateKeys,
   isUniqueViolation,
   resolveCompanies,
   resolveTags,
@@ -19,7 +20,8 @@ import type { NormalisedLead, RowIssue } from "./validate";
  *
  * Order matters and is not arbitrary:
  *
- *   suppression → duplicates → companies → tags → verification → insert
+ *   suppression → duplicates → soft duplicates → companies → tags →
+ *   verification → insert
  *
  * Suppression comes first because §3.2 makes it absolute: an address on the
  * list must not become a lead at all, so spending a DNS lookup or creating a
@@ -30,7 +32,21 @@ import type { NormalisedLead, RowIssue } from "./validate";
  */
 
 export type IngestOutcome =
-  | { kind: "created"; leadId: string; warnings: RowIssue[] }
+  | {
+      kind: "created";
+      leadId: string;
+      warnings: RowIssue[];
+      /**
+       * §4's soft key — same company domain, same name — matched something.
+       *
+       * The lead was created regardless. This is a flag for the operator to
+       * review, not a rejection: two people called Priya Sharma at one company
+       * is unusual but real, and the system cannot tell that case from a
+       * genuine re-entry under a second address. Refusing the row would be it
+       * overruling the operator on a judgement only they can make.
+       */
+      possibleDuplicate: boolean;
+    }
   | {
       kind: "duplicate";
       existingLeadId: string | null;
@@ -163,20 +179,38 @@ export async function ingestBatch(
 
   if (admitted.length === 0) return outcomes.map(orFailed);
 
-  // --- 3. Companies --------------------------------------------------------
+  // --- 3. Soft duplicates (§4) ---------------------------------------------
+  // Reported, never enforced — see the `possibleDuplicate` comment above. This
+  // has to run before the insert: afterwards every admitted lead would match
+  // its own freshly written row and the whole batch would flag itself.
+  const softInDb = await findSoftDuplicateKeys(
+    data,
+    admitted.map(({ lead }) => lead.dedupe.soft).filter(isString),
+  );
+
+  const seenSoft = new Set<string>();
+  const softFlagged = new Set<number>();
+  for (const [position, { lead }] of admitted.entries()) {
+    const key = lead.dedupe.soft;
+    if (!key) continue;
+    if (softInDb.has(key) || seenSoft.has(key)) softFlagged.add(position);
+    seenSoft.add(key);
+  }
+
+  // --- 4. Companies --------------------------------------------------------
   const companyIds = await resolveCompanies(
     data,
     admitted.map(({ lead }) => lead.company).filter(isNotNull),
   );
 
-  // --- 4. Tags -------------------------------------------------------------
+  // --- 5. Tags -------------------------------------------------------------
   const tagNames = [
     ...admitted.flatMap(({ lead }) => lead.tags),
     ...(options.extraTags ?? []),
   ];
   const tagIds = await resolveTags(data, tagNames);
 
-  // --- 5. Verification -----------------------------------------------------
+  // --- 6. Verification -----------------------------------------------------
   const verifications = options.verifier
     ? await verifyAll(
         options.verifier,
@@ -185,7 +219,7 @@ export async function ingestBatch(
       )
     : new Map();
 
-  // --- 6. Insert -----------------------------------------------------------
+  // --- 7. Insert -----------------------------------------------------------
   const values: TenantInsert<"leads">[] = admitted.map(({ lead }) => {
     const verification = lead.email ? verifications.get(lead.email) : undefined;
     const key = companyKey(lead.company);
@@ -232,7 +266,12 @@ export async function ingestBatch(
     }
 
     createdLeadIds.push(result.id);
-    outcomes[index] = { kind: "created", leadId: result.id, warnings: [] };
+    outcomes[index] = {
+      kind: "created",
+      leadId: result.id,
+      warnings: [],
+      possibleDuplicate: softFlagged.has(position),
+    };
 
     for (const name of new Set([...lead.tags, ...(options.extraTags ?? [])])) {
       const tagId = tagIds.get(name.toLowerCase());

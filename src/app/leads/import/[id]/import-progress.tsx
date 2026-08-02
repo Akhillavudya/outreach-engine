@@ -162,7 +162,10 @@ export function ImportProgressView({
         ) : null}
       </div>
 
-      {done && progress.errorCount === 0 && progress.duplicateCount === 0 ? (
+      {/* Keyed on the report rather than the counters: a row can import and
+          still be worth a look — a possible duplicate is not counted anywhere
+          above, so "cleanly" is only true when the report is empty. */}
+      {done && !progress.errorReportUrl ? (
         <p className="text-xs text-muted-foreground">Every row imported cleanly.</p>
       ) : null}
     </div>

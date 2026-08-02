@@ -222,6 +222,13 @@ export function ImportWizard(): React.JSX.Element {
             </AlertDescription>
           </Alert>
         ) : null}
+
+        {upload?.encodingNote ? (
+          <Alert variant="warning">
+            <AlertTitle>This file was not saved as UTF-8</AlertTitle>
+            <AlertDescription>{upload.encodingNote}</AlertDescription>
+          </Alert>
+        ) : null}
       </section>
 
       {/* ---------------------------------------------------------- step 2 */}

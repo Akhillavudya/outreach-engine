@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireSession } from "@/server/auth";
 import { scopedDb } from "@/server/db/scoped";
 
+import { decodeCsv, describeEncoding } from "../csv/decode";
 import { autoMapColumns, columnMappingSchema } from "../csv/mapping";
 import { CSV_LIMITS, CsvParseError, parseCsv } from "../csv/parse";
 import { previewImport } from "./preview";
@@ -53,6 +54,13 @@ export interface UploadResult {
   /** First few records, unmapped, so the mapping UI can show real values. */
   sampleCells: string[][];
   truncated: boolean;
+  /**
+   * Set when the file was not plain UTF-8, so the mapping screen can say what
+   * it was read as. A guessed encoding that guessed wrong shows up as mangled
+   * names in the sample rows, and the operator can only connect the two if they
+   * are told a guess was made.
+   */
+  encodingNote: string | null;
 }
 
 const SAMPLE_ROWS = 5;
@@ -81,7 +89,11 @@ export async function uploadCsvAction(
     );
   }
 
-  const text = await file.text();
+  // Bytes, not `file.text()`: that decodes as UTF-8 unconditionally and
+  // silently corrupts the UTF-16 files Excel for Windows produces. See
+  // `csv/decode.ts` for why the failure is worse than an outright rejection.
+  const decoded = decodeCsv(await file.arrayBuffer());
+  const text = decoded.text;
 
   let parsed;
   try {
@@ -123,6 +135,7 @@ export async function uploadCsvAction(
         .slice(0, SAMPLE_ROWS)
         .map((record) => [...record.cells]),
       truncated: parsed.truncated,
+      encodingNote: describeEncoding(decoded),
     },
   };
 }

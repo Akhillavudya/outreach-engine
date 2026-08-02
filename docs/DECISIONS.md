@@ -224,6 +224,65 @@ drop ragged rows, or surface them through an out-of-band error callback that is
 awkward to pair back to the row it came from. `src/server/leads/csv/parse.ts` is
 about 150 lines, covered by 20 unit tests, and has no dependencies.
 
+**Revisited, and the reasoning above is weaker than it was written.** `csv-parse`
+does expose both properties — `info: true` gives `record.info.lines`, and
+`relax_column_count` preserves ragged rows. The parser stays because it is
+written, tested, and passing, not because it is the only thing that could work;
+if it ever needs changes beyond a bug fix, swapping to `csv-parse` is the right
+move rather than extending it.
+
+What the review of this decision did surface is that the risk was never in the
+parser. See D15.
+
+---
+
+## D15 — Encoding is decided on the bytes, before the parser
+
+`uploadCsvAction` originally called `File.text()`, which decodes as UTF-8
+unconditionally. Excel for Windows' "Unicode Text" export is UTF-16LE, and older
+CRM exports are windows-1252; neither survives that.
+
+The UTF-16 failure is the dangerous one because it is quiet. NUL is valid UTF-8,
+so the file still parses and the column count is still right — every header and
+cell simply carries a NUL between each character. `email` stops auto-mapping, and
+any address mapped by hand is rejected as malformed. The operator is told their
+export is broken when it is not, which is worse than a rejection.
+
+No parser can fix this, including a replacement for D13's: by the time anything
+sees a `string`, the bytes are gone. So `src/server/leads/csv/decode.ts` decides
+first, on the buffer — BOM, then a UTF-16 NUL-density sniff, then strict UTF-8,
+then windows-1252 as the fallback that cannot fail. windows-1252 is last and
+never guessed *at*: being wrong there costs a few odd accents, whereas being
+wrong the other way rejects the file.
+
+A guessed encoding is reported to the upload screen, because a guess that guessed
+wrong shows up as mangled names in the sample rows and the operator can only
+connect the two if they are told a guess was made.
+
+---
+
+## D16 — The soft dedupe key is reported at import time, not only in the preview
+
+§4's third key — same company domain, same normalised name — was computed and
+surfaced as a "possible duplicate" count on the preview screen, and nowhere else.
+The count was therefore unusable: the preview's row-level table shows the first
+25 rows, so "3 possible duplicates" in a 500-row file named none of them.
+
+`ingestBatch` now evaluates the soft key for every admitted lead and returns
+`possibleDuplicate` on the `created` outcome, which `runImport` records as a
+`possible_duplicate` issue. Those rows appear in the downloadable report labelled
+"Imported — review, possible duplicate".
+
+It stays reported and never enforced, per §4. Two people called Priya Sharma at
+one company is unusual but real, and the system cannot distinguish that from one
+person entered twice under different addresses. Only the operator can, and they
+need the rows to do it.
+
+The count is deliberately *not* persisted to an `imports` column. These rows
+imported successfully, so a fifth stat next to "Created / Duplicates /
+Suppressed / Rejected" would need explaining; the report link already appears
+whenever the report has anything in it, which is the condition that matters.
+
 ---
 
 ## D14 — Verification never returns `catch_all`

@@ -214,6 +214,78 @@ describe("dedupe", () => {
     expect(summary.createdCount).toBe(1);
     expect(summary.duplicateCount).toBe(1);
   });
+
+  /**
+   * §4's third key. It must behave the opposite way to the other two: both
+   * people are imported, and the operator is told to look — because the system
+   * cannot tell two colleagues who share a name from one person entered twice
+   * under different addresses, and only one of those is a mistake.
+   */
+  describe("the soft key — same name, same company", () => {
+    const csv = [
+      HEADERS,
+      "Priya,Sharma,priya.sharma@softco.test,CFO,Soft Co,softco.test",
+      "Priya,Sharma,p.sharma@softco.test,Analyst,Soft Co,softco.test",
+    ].join("\n");
+
+    it("imports both and flags the second rather than rejecting it", async () => {
+      const summary = await runImport(data, await stageImport(data, csv, "soft.csv"), {
+        verifier: null,
+      });
+
+      expect(summary.createdCount).toBe(2);
+      expect(summary.duplicateCount).toBe(0);
+      expect(summary.possibleDuplicateCount).toBe(1);
+    });
+
+    it("names the flagged row in the downloadable report", async () => {
+      const rows = await data.imports.findMany({
+        where: (t) => eq(t.filename, "soft.csv"),
+      });
+      const stored = storedErrorsSchema.parse(rows.at(-1)?.errors);
+      const flagged = stored.issues.filter(
+        (issue) => issue.kind === "possible_duplicate",
+      );
+
+      // Line 3, not just a count of 1 — a tally the operator cannot trace back
+      // to a row is not something they can act on.
+      expect(flagged).toHaveLength(1);
+      expect(flagged[0]?.line).toBe(3);
+      expect(flagged[0]?.email).toBe("p.sharma@softco.test");
+    });
+
+    it("flags a match against leads already in the database, not just in-file", async () => {
+      const later = [
+        HEADERS,
+        "Priya,Sharma,priya.s@softco.test,VP,Soft Co,softco.test",
+      ].join("\n");
+
+      const summary = await runImport(
+        data,
+        await stageImport(data, later, "soft-again.csv"),
+        { verifier: null },
+      );
+
+      expect(summary.createdCount).toBe(1);
+      expect(summary.possibleDuplicateCount).toBe(1);
+    });
+
+    it("does not flag the same name at a different company", async () => {
+      const other = [
+        HEADERS,
+        "Priya,Sharma,priya@otherco.test,CFO,Other Co,otherco.test",
+      ].join("\n");
+
+      const summary = await runImport(
+        data,
+        await stageImport(data, other, "soft-other.csv"),
+        { verifier: null },
+      );
+
+      expect(summary.createdCount).toBe(1);
+      expect(summary.possibleDuplicateCount).toBe(0);
+    });
+  });
 });
 
 describe("suppression is checked at import time (§3.2)", () => {
