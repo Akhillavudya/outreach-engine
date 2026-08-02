@@ -84,3 +84,76 @@ Postgres fails loudly rather than silently hitting dev data.
 `PLAN.md` §8 Phase 0's Definition of Done requires `npm run test` to pass on a
 clean clone; that is only honest if the command does not require a running
 container. Integration tests are `npm run test:integration`, and CI runs both.
+
+---
+
+## D7 — Workspace isolation is enforced in the data layer, not by Postgres RLS
+
+**`PLAN.md` §8 Phase 1 says:** "enforce it in types, not conventions."
+
+**Built:** `scopedDb(workspaceId)` in `src/server/db/scoped.ts`. Row-level
+security is **not** enabled.
+
+The type system carries the guarantee: `TenantInsert<K>` omits `workspaceId`,
+so there is no parameter through which a caller could write into another
+workspace; `FindOptions.where` is ANDed with the scope and cannot replace it;
+and `no-restricted-imports` keeps the unscoped `db` handle inside
+`src/server/db/`. `tests/integration/tenancy.test.ts` enumerates all 22 tenant
+tables and every read method — deleting the scope filter fails 28 of its 37
+assertions.
+
+RLS would add a second barrier below the application, so that a bug in this
+layer still could not leak across tenants. It was deferred rather than
+rejected: it costs a `SET LOCAL` on every transaction and a policy per table
+forever, to defend against a multi-tenant scenario that does not exist while
+the product has one operator. It can be added later as pure migration work
+without changing `scopedDb`'s surface — the decision is reversible, which is
+why it is safe to defer. Revisit before the first workspace that is not the
+owner's.
+
+---
+
+## D8 — `users.email` is `text`, not `citext`
+
+Every other address column in the schema (`leads`, `mailboxes`, `replies`,
+`suppressions`, `meetings`) is `citext`. `users.email` cannot be:
+`@auth/drizzle-adapter` constrains that column to `PgText | PgVarchar`, and a
+Drizzle custom type does not satisfy it.
+
+Case-insensitivity is preserved by other means — a unique index on
+`lower(email)`, and an adapter wrapper that lowercases on write and matches on
+`lower(...)` in `getUserByEmail`. Without the lookup override, an address
+arriving in different casing would miss the existing user, drive Auth.js into
+`createUser`, and fail the index — a hard login failure rather than a silent
+duplicate.
+
+---
+
+## D9 — uuid v7 is generated in the application
+
+`PLAN.md` §4 specifies uuid v7 primary keys. Postgres 16 has no `uuidv7()`
+function — it arrives in Postgres 18 — so `src/lib/uuid.ts` implements RFC 9562
+§5.7 and Drizzle's `$defaultFn` supplies it on insert.
+
+The generator is monotonic within a process: ids issued in the same millisecond
+increment a 12-bit counter, and a backwards clock jump borrows from the next
+millisecond rather than emit an id that sorts before its predecessor.
+
+---
+
+## D10 — The scoped data layer erases Drizzle's per-table types internally
+
+§0 rule 8 forbids `as` casts "except at validated boundaries". `scoped.ts`
+contains several, all inside `buildRepository`, and they are worth naming
+rather than hiding.
+
+Drizzle types its query builders against a *concrete* table. Selecting a table
+at runtime from a generic key erases that typing, so the internal query core
+works with `Record<string, unknown>` rows and restores the concrete type at the
+public boundary, where `ScopedRepository<K>` gives callers full inference.
+
+This is type erasure, not unvalidated input: the rows come from Drizzle
+against a schema the compiler already checked, and nothing in the erased region
+can bypass the workspace filter, which is applied by `scopeWhere` on the same
+erased handle. The alternative — 22 hand-written repositories — would triple
+the surface area that has to be kept correct as tables are added.

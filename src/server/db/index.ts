@@ -13,9 +13,10 @@ import * as schema from "./schema";
  * every hot reload, and a fresh pool per reload exhausts Postgres connections
  * within a few minutes of editing.
  *
- * Note this is the *unscoped* handle. Application code must not import it
- * directly to read tenant data — Phase 1 adds `scopedDb(workspaceId)`, which
- * is the only sanctioned path to a tenant table.
+ * Note this is the *unscoped* handle, and it stays inside `src/server/db/`.
+ * `scopedDb(workspaceId)` in `./scoped` is the only sanctioned path to a
+ * tenant table from application code; the `no-restricted-imports` rule in
+ * `eslint.config.mjs` is what keeps that true as the codebase grows.
  */
 
 type Sql = ReturnType<typeof postgres>;
@@ -45,6 +46,17 @@ export const db: Database =
 if (process.env.NODE_ENV !== "production") {
   globalForDb.__outreachSql = sql;
   globalForDb.__outreachDb = db;
+}
+
+/**
+ * Liveness probe for `/api/health`.
+ *
+ * Exported from here so the route handler does not need the raw `sql` tag —
+ * the health check is the one caller outside this module that legitimately
+ * needs to touch the connection, and it needs exactly this much of it.
+ */
+export async function pingDatabase(): Promise<void> {
+  await sql`select 1`;
 }
 
 export type { Database };

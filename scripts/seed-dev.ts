@@ -2,20 +2,124 @@
  * Development seed.
  *
  * Section 0 rule 5: this is the only file in the repo allowed to write data
- * that did not come from the operator. Even here, it creates one workspace,
- * one user, and three tags — and **no leads**. The operator imports their own,
+ * that did not come from the operator. Even here it creates one workspace, one
+ * user, and three tags — and **no leads**. The operator imports their own,
  * because fake prospects in a dev database eventually get emailed.
+ *
+ * Idempotent by design (§0 rule 7): running it twice leaves the same rows, so
+ * it is safe to re-run after a migration rather than being a one-shot that has
+ * to be remembered about.
+ *
+ *   npm run db:seed
  */
 
-// TODO(phase-1): create workspace, owner user, and three tags against the real
-// schema. Blocked on src/server/db/schema/* existing.
+// Must come first: src/env.ts parses at module load.
+import "./load-env";
+
+import { eq, sql } from "drizzle-orm";
+
+import { db } from "../src/server/db";
+import { tags, users, workspaces } from "../src/server/db/schema";
+
+const WORKSPACE_SLUG = "dev";
+
+/**
+ * The seeded owner's address.
+ *
+ * Overridable so that signing in with Google as yourself adopts the seeded
+ * workspace instead of creating a second one:
+ *
+ *   SEED_OWNER_EMAIL=you@example.com npm run db:seed
+ */
+const OWNER_EMAIL = (process.env.SEED_OWNER_EMAIL ?? "owner@localhost").toLowerCase();
+
+/**
+ * Three starter tags. Chosen to be operationally meaningful rather than
+ * decorative — these are the distinctions a first import actually needs.
+ */
+const STARTER_TAGS = [
+  { name: "priority", color: "#d97757" },
+  { name: "warm-intro", color: "#5b9dd9" },
+  { name: "local", color: "#7fa87f" },
+] as const;
 
 async function main(): Promise<void> {
-  console.error(
-    "seed-dev: nothing to seed yet — the schema lands in phase 1.\n" +
-      "Run `npm run db:migrate` first, then re-run this script.",
+  const summary = await db.transaction(async (tx) => {
+    const existing = await tx
+      .select()
+      .from(workspaces)
+      .where(eq(workspaces.slug, WORKSPACE_SLUG))
+      .limit(1);
+
+    let workspace = existing[0];
+    if (!workspace) {
+      const [created] = await tx
+        .insert(workspaces)
+        .values({
+          name: "Development",
+          slug: WORKSPACE_SLUG,
+          timezone: "Asia/Kolkata",
+          // §3.2 requires a postal address in every outbound footer. Left null
+          // deliberately: Phase 5 must refuse to send until it is set, and a
+          // placeholder here would hide that.
+          postalAddress: null,
+        })
+        .returning();
+      if (!created) throw new Error("workspace insert returned no row");
+      workspace = created;
+    }
+
+    const existingUser = await tx
+      .select()
+      .from(users)
+      .where(sql`lower(${users.email}) = ${OWNER_EMAIL}`)
+      .limit(1);
+
+    let ownerCreated = false;
+    if (!existingUser[0]) {
+      await tx.insert(users).values({
+        workspaceId: workspace.id,
+        email: OWNER_EMAIL,
+        name: "Development owner",
+        role: "owner",
+      });
+      ownerCreated = true;
+    }
+
+    // onConflictDoNothing against the (workspaceId, name) unique index, rather
+    // than select-then-insert: §0 rule 7 wants the constraint to be the
+    // idempotency mechanism, not a check that a concurrent run can race.
+    const insertedTags = await tx
+      .insert(tags)
+      .values(STARTER_TAGS.map((tag) => ({ ...tag, workspaceId: workspace.id })))
+      .onConflictDoNothing()
+      .returning({ name: tags.name });
+
+    return {
+      workspaceId: workspace.id,
+      workspaceExisted: Boolean(existing[0]),
+      ownerCreated,
+      tagsCreated: insertedTags.length,
+    };
+  });
+
+  console.info(
+    [
+      `seed-dev: workspace ${summary.workspaceId} (${WORKSPACE_SLUG}) ` +
+        `${summary.workspaceExisted ? "already existed" : "created"}`,
+      `seed-dev: owner ${OWNER_EMAIL} ${summary.ownerCreated ? "created" : "already existed"}`,
+      `seed-dev: ${summary.tagsCreated} of ${STARTER_TAGS.length} tags created`,
+      "seed-dev: no leads seeded, by design — import your own.",
+    ].join("\n"),
   );
-  process.exitCode = 1;
 }
 
-void main();
+main()
+  .then(async () => {
+    const { sql: connection } = await import("../src/server/db");
+    await connection.end({ timeout: 5 });
+  })
+  .catch((error: unknown) => {
+    console.error("seed-dev failed:", error);
+    process.exitCode = 1;
+  });

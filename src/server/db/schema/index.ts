@@ -1,17 +1,18 @@
 /**
- * Schema barrel. One file per domain area, all re-exported here so that
- * `drizzle-kit` and the query layer see a single surface.
+ * The complete schema — `PLAN.md` §4, one module per domain area.
  *
- * Phase 1 fills this in with: identity.ts, prospects.ts, campaigns.ts,
- * messaging.ts, meetings.ts, ai.ts, ops.ts.
+ * Import tables from here rather than from the individual modules, so
+ * `drizzle-kit` and the runtime always see the same set.
+ *
+ * Reading order: `identity` defines the tenancy root and every other module
+ * hangs off it.
  */
 
-// TODO(phase-1): export * from "./identity";
-// TODO(phase-1): export * from "./prospects";
-// TODO(phase-1): export * from "./campaigns";
-// TODO(phase-1): export * from "./messaging";
-// TODO(phase-1): export * from "./meetings";
-// TODO(phase-1): export * from "./ai";
-// TODO(phase-1): export * from "./ops";
-
-export {};
+export * from "./_shared";
+export * from "./identity";
+export * from "./prospects";
+export * from "./campaigns";
+export * from "./ai";
+export * from "./messaging";
+export * from "./meetings";
+export * from "./ops";

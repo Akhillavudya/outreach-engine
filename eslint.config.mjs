@@ -37,12 +37,48 @@ const eslintConfig = defineConfig([
             "No bare fetch. Route network calls through a typed client in src/server/clients/ with timeout, retry, and error mapping.",
         },
       ],
+      // Section 0 rule 9: tenant data is reachable only through scopedDb().
+      // The unscoped handle exists — it has to, for migrations, auth, and the
+      // health probe — so the rule is what keeps it from leaking outward.
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/server/db",
+              importNames: ["db", "sql"],
+              message:
+                "No unscoped database handle in application code. Use scopedDb(workspaceId) from @/server/db/scoped, which applies the workspace filter for you.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@/server/db/schema", "@/server/db/schema/*"],
+              message:
+                "Import tables through the scoped data layer rather than querying them directly. If you genuinely need the table object (a migration, a repository function), put that code under src/server/db/.",
+            },
+          ],
+        },
+      ],
     },
   },
   {
     // Typed clients are where fetch is allowed to live.
     files: ["src/server/clients/**/*.ts"],
     rules: { "no-restricted-syntax": "off" },
+  },
+  {
+    // The data layer itself, the auth adapter, migrations, seeds and tests are
+    // the sanctioned holders of the unscoped handle. Everything else goes
+    // through scopedDb.
+    files: [
+      "src/server/db/**/*.ts",
+      "src/server/auth/**/*.ts",
+      "scripts/**/*.ts",
+      "tests/**/*.ts",
+      "drizzle.config.ts",
+    ],
+    rules: { "no-restricted-imports": "off" },
   },
   prettier,
 ]);

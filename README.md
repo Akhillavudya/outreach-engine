@@ -16,8 +16,9 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | Phase | Scope                              | State       |
 | ----- | ---------------------------------- | ----------- |
 | 0     | Foundation                         | shipped     |
-| 1     | Data model, tenancy, auth          | in progress |
-| 2–10  | See `PLAN.md` §8                   | not started |
+| 1     | Data model, tenancy, auth          | shipped     |
+| 2     | Lead ingestion                     | next        |
+| 3–10  | See `PLAN.md` §8                   | not started |
 
 ## Requirements
 
@@ -83,11 +84,42 @@ load balancer does not pull the app for a transient hiccup.
 - Background jobs run in a separate long-lived worker process (Phase 5), never
   in a route handler
 
+### Workspace tenancy
+
+Every tenant table is reached through `scopedDb(workspaceId)`:
+
+```ts
+const data = scopedDb(workspaceId, { userId, ip });
+await data.leads.findMany({ where: (t) => eq(t.stage, "ready"), limit: 50 });
+await data.leads.update(leadId, { stage: "contacted" });
+```
+
+The workspace filter is applied by the query builder, not by the caller.
+`where` is ANDed with the scope and cannot replace it, and the insert type has
+no `workspaceId` field to pass a wrong value through. Every mutation writes an
+`auditLog` row in the same transaction as the change.
+
+`tests/integration/tenancy.test.ts` is the proof: it enumerates all 22 tenant
+tables and every read method. Removing the scope filter fails 28 of its 37
+assertions.
+
+### Authentication
+
+Google is the only provider. Signing in for the first time creates a workspace
+and an owner user in one transaction. Login requests identity scopes only —
+the Gmail and Calendar grants are requested separately at mailbox-connect time
+in Phase 5.
+
+Without `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` the app still boots, builds and
+tests; `/login` explains what is missing instead of failing on a dead button.
+
 ### Rules enforced by tooling, not by memory
 
 - `@typescript-eslint/no-explicit-any` is an **error**.
 - Bare `fetch` is banned outside `src/server/clients/` — every network call goes
   through a typed client with a timeout, a retry policy, and error mapping.
+- Importing the unscoped `db` handle, or a schema table, from application code
+  is banned. Tenant data is reachable only through `scopedDb`.
 - The unit test project has no database and an unroutable `DATABASE_URL`, so a
   test that quietly reaches for Postgres fails loudly.
 

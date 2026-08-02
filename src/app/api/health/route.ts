@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { sql } from "@/server/db";
+import { pingDatabase } from "@/server/db";
 import { buildHealthReport } from "@/server/health";
 
 // Never cached, never prerendered — a stale health check is worse than none.
@@ -9,9 +9,7 @@ export const revalidate = 0;
 
 export async function GET() {
   const report = await buildHealthReport({
-    pingDatabase: async () => {
-      await sql`select 1`;
-    },
+    pingDatabase,
     // TODO(phase-5): probe pg-boss — queue depth, oldest pending job age.
     pingQueue: async () => ({
       status: "not_configured",

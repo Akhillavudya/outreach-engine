@@ -1,0 +1,222 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { citext, primaryId, timestamps } from "./_shared";
+import { users, workspaceId } from "./identity";
+
+/**
+ * Prospect data — `PLAN.md` §4 "Prospects".
+ *
+ * §3.2 is the reason `source`, `sourceDetail`, `consentBasis` and `acquiredAt`
+ * are `notNull` on `leads`: "If you cannot say where a contact came from, you
+ * cannot defend the send." A nullable provenance column becomes an empty one.
+ */
+
+export const leadStage = pgEnum("lead_stage", [
+  "new",
+  "researching",
+  "ready",
+  "contacted",
+  "opened",
+  "replied",
+  "positive",
+  "meeting_scheduled",
+  "won",
+  "lost",
+  "unsubscribed",
+  "bounced",
+]);
+
+export const emailStatus = pgEnum("email_status", [
+  "unverified",
+  "valid",
+  "risky",
+  "catch_all",
+  "invalid",
+]);
+
+/** §3.1: every `LeadSource` adapter, plus `manual` for human-in-the-loop capture. */
+export const leadSource = pgEnum("lead_source", [
+  "csv",
+  "manual",
+  "places",
+  "apollo",
+  "pdl",
+  "hunter",
+]);
+
+/**
+ * Why this contact may lawfully be approached. §3.2 requires it on every row.
+ * Not a free-text field: it has to be answerable in an audit.
+ */
+export const consentBasis = pgEnum("consent_basis", [
+  "legitimate_interest",
+  "consent",
+  "existing_customer",
+  "public_listing",
+]);
+
+export const importStatus = pgEnum("import_status", [
+  "pending",
+  "processing",
+  "completed",
+  "failed",
+]);
+
+export const companies = pgTable(
+  "companies",
+  {
+    id: primaryId(),
+    workspaceId: workspaceId(),
+    name: text().notNull(),
+    domain: citext(),
+    website: text(),
+    industry: text(),
+    /** Free-form bucket, e.g. `1-10`, `11-50`. Providers disagree on ranges. */
+    sizeBucket: text(),
+    city: text(),
+    country: text(),
+    source: leadSource(),
+    enrichedAt: timestamp({ withTimezone: true }),
+    /** Untouched provider response, kept so an enrichment can be re-parsed later. */
+    raw: jsonb(),
+    ...timestamps,
+  },
+  (t) => [
+    index("companies_workspace_idx").on(t.workspaceId),
+    uniqueIndex("companies_workspace_domain_key")
+      .on(t.workspaceId, t.domain)
+      .where(sql`${t.domain} is not null`),
+  ],
+);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: primaryId(),
+    workspaceId: workspaceId(),
+    companyId: uuid().references(() => companies.id, { onDelete: "set null" }),
+    firstName: text(),
+    lastName: text(),
+    title: text(),
+    email: citext(),
+    emailStatus: emailStatus().notNull().default("unverified"),
+    emailVerifiedAt: timestamp({ withTimezone: true }),
+    phone: text(),
+    /**
+     * §3.1: stored as a plain field for every adapter. The operator opens it in
+     * their own browser — the application never fetches it.
+     */
+    linkedinUrl: text(),
+    source: leadSource().notNull(),
+    /** Which file, search, or provider query produced this row. */
+    sourceDetail: text(),
+    consentBasis: consentBasis().notNull(),
+    acquiredAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    city: text(),
+    country: text(),
+    /** IANA zone. §3.3 sends inside the *lead's* window where this is known. */
+    timezone: text(),
+    stage: leadStage().notNull().default("new"),
+    score: integer().notNull().default(0),
+    ownerId: uuid().references(() => users.id, { onDelete: "set null" }),
+    doNotContact: boolean().notNull().default(false),
+    notes: text(),
+    ...timestamps,
+  },
+  (t) => [
+    index("leads_workspace_idx").on(t.workspaceId),
+    // §4: unique per workspace where present. `email` is citext, so this
+    // already blocks the same address in different casing — no lower() needed.
+    uniqueIndex("leads_workspace_email_key")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.email} is not null`),
+    uniqueIndex("leads_workspace_linkedin_key")
+      .on(t.workspaceId, t.linkedinUrl)
+      .where(sql`${t.linkedinUrl} is not null`),
+    // §4 soft dedupe key. Not unique — Phase 2's import preview surfaces
+    // matches as "possible duplicate" for the operator to judge.
+    index("leads_soft_dedupe_idx").on(
+      t.workspaceId,
+      t.companyId,
+      sql`lower(coalesce(${t.firstName}, '') || coalesce(${t.lastName}, ''))`,
+    ),
+    index("leads_workspace_stage_idx").on(t.workspaceId, t.stage),
+    index("leads_workspace_company_idx").on(t.workspaceId, t.companyId),
+  ],
+);
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: primaryId(),
+    workspaceId: workspaceId(),
+    name: citext().notNull(),
+    /** Hex colour chosen in the UI. */
+    color: text().notNull().default("#8b8b8b"),
+    ...timestamps,
+  },
+  (t) => [
+    index("tags_workspace_idx").on(t.workspaceId),
+    uniqueIndex("tags_workspace_name_key").on(t.workspaceId, t.name),
+  ],
+);
+
+/**
+ * Join table. Carries `workspaceId` even though it is derivable from either
+ * side: §0 rule 9 requires every tenant read to filter on it, and a join table
+ * without the column forces a join just to apply that filter.
+ */
+export const leadTags = pgTable(
+  "lead_tags",
+  {
+    // A surrogate id rather than the composite (leadId, tagId) primary key a
+    // join table would normally get. §4 requires an `id` on every table, and
+    // the scoped data layer addresses every tenant row by a single `id` — a
+    // composite key would make this one table the exception.
+    id: primaryId(),
+    workspaceId: workspaceId(),
+    leadId: uuid()
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    tagId: uuid()
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    uniqueIndex("lead_tags_lead_tag_key").on(t.leadId, t.tagId),
+    index("lead_tags_workspace_idx").on(t.workspaceId),
+    index("lead_tags_tag_idx").on(t.tagId),
+  ],
+);
+
+export const imports = pgTable(
+  "imports",
+  {
+    id: primaryId(),
+    workspaceId: workspaceId(),
+    filename: text().notNull(),
+    rowCount: integer().notNull().default(0),
+    createdCount: integer().notNull().default(0),
+    duplicateCount: integer().notNull().default(0),
+    errorCount: integer().notNull().default(0),
+    /** Operator's column mapping, replayable for a re-import. */
+    mapping: jsonb(),
+    status: importStatus().notNull().default("pending"),
+    errorReportUrl: text(),
+    ...timestamps,
+  },
+  (t) => [index("imports_workspace_idx").on(t.workspaceId)],
+);

@@ -1,7 +1,9 @@
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { getSession, signOut } from "@/server/auth";
 
 export const metadata = { title: "Status" };
 
@@ -46,7 +48,9 @@ const stateClass: Record<PhaseState, string> = {
   pending: "text-muted-foreground",
 };
 
-export default function StatusPage() {
+export default async function StatusPage() {
+  const session = await getSession();
+
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-6 py-16">
       <header className="flex flex-col gap-3">
@@ -62,6 +66,47 @@ export default function StatusPage() {
           . Everything else is diagnostic.
         </p>
       </header>
+
+      <Separator />
+
+      <section aria-labelledby="session" className="flex flex-col gap-3">
+        <h2 id="session" className="text-sm font-medium tracking-tight">
+          Session
+        </h2>
+        {session?.user ? (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Signed in</dt>
+              <dd className="font-mono">{session.user.email}</dd>
+              <dt className="text-muted-foreground">Workspace</dt>
+              <dd className="font-mono text-xs">{session.user.workspaceId}</dd>
+              <dt className="text-muted-foreground">Role</dt>
+              <dd className="font-mono">{session.user.role}</dd>
+            </dl>
+            <form
+              action={async () => {
+                "use server";
+                await signOut({ redirectTo: "/login" });
+              }}
+            >
+              <Button type="submit" variant="outline" size="sm">
+                Sign out
+              </Button>
+            </form>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Not signed in.{" "}
+            <Link
+              href="/login"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              Sign in with Google
+            </Link>
+            .
+          </p>
+        )}
+      </section>
 
       <Separator />
 

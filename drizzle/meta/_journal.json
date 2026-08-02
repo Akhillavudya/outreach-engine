@@ -8,6 +8,13 @@
       "when": 1785669957765,
       "tag": "0000_init_extensions",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1785678496744,
+      "tag": "0001_deep_maggott",
+      "breakpoints": true
     }
   ]
 }
