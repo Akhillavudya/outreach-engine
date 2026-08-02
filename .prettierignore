@@ -1,0 +1,8 @@
+.next
+node_modules
+coverage
+drizzle
+playwright-report
+test-results
+package-lock.json
+*.md

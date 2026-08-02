@@ -1,0 +1,235 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   OutreachEngine theme — Section 7 "operator's console".
+   Reference points are trading terminals, not marketing dashboards: near-black
+   base, two elevation steps, one desaturated accent, tabular figures.
+
+   Semantic colours are never the only signal. Every status also carries a glyph
+   or a label, because the whole point of the reply-intent column is that it is
+   readable at a glance by someone who cannot distinguish green from amber.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+
+  /* Elevation. Two steps, no more — depth is for hierarchy, not decoration. */
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+
+  /* Outreach status semantics. Consumed by badges in Phase 3 onward. */
+  --color-positive: var(--positive);
+  --color-positive-foreground: var(--positive-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-bounced: var(--bounced);
+  --color-bounced-foreground: var(--bounced-foreground);
+  --color-suppressed: var(--suppressed);
+  --color-suppressed-foreground: var(--suppressed-foreground);
+  --color-neutral-signal: var(--neutral-signal);
+
+  /* Compact by default. The lead grid must fit 50 rows on a laptop. */
+  --spacing-row: 1.75rem;
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Dark is the product. Light exists so the app is usable in a bright room. */
+.dark,
+:root {
+  --background: oklch(0.152 0.006 264);
+  --foreground: oklch(0.955 0.003 264);
+
+  --surface-1: oklch(0.196 0.007 264);
+  --surface-2: oklch(0.243 0.008 264);
+
+  --card: oklch(0.196 0.007 264);
+  --card-foreground: oklch(0.955 0.003 264);
+  --popover: oklch(0.243 0.008 264);
+  --popover-foreground: oklch(0.955 0.003 264);
+
+  /* One desaturated accent — steel blue. Interactive elements only. */
+  --primary: oklch(0.706 0.088 232);
+  --primary-foreground: oklch(0.16 0.02 240);
+
+  --secondary: oklch(0.276 0.008 264);
+  --secondary-foreground: oklch(0.955 0.003 264);
+  --muted: oklch(0.276 0.008 264);
+  --muted-foreground: oklch(0.688 0.012 264);
+  --accent: oklch(0.288 0.014 240);
+  --accent-foreground: oklch(0.955 0.003 264);
+
+  --destructive: oklch(0.65 0.187 25);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
+  --ring: oklch(0.706 0.088 232);
+
+  --positive: oklch(0.708 0.145 158);
+  --positive-foreground: oklch(0.16 0.03 158);
+  --warning: oklch(0.792 0.135 78);
+  --warning-foreground: oklch(0.18 0.04 78);
+  --bounced: oklch(0.686 0.163 38);
+  --bounced-foreground: oklch(0.17 0.04 38);
+  --suppressed: oklch(0.634 0.114 305);
+  --suppressed-foreground: oklch(0.16 0.03 305);
+  --neutral-signal: oklch(0.62 0.014 264);
+
+  /* Charts: sequential steel ramp, not a rainbow. Recharts reads these. */
+  --chart-1: oklch(0.706 0.088 232);
+  --chart-2: oklch(0.708 0.145 158);
+  --chart-3: oklch(0.792 0.135 78);
+  --chart-4: oklch(0.634 0.114 305);
+  --chart-5: oklch(0.55 0.02 264);
+
+  --radius: 0.375rem;
+
+  --sidebar: oklch(0.176 0.006 264);
+  --sidebar-foreground: oklch(0.955 0.003 264);
+  --sidebar-primary: oklch(0.706 0.088 232);
+  --sidebar-primary-foreground: oklch(0.16 0.02 240);
+  --sidebar-accent: oklch(0.276 0.008 264);
+  --sidebar-accent-foreground: oklch(0.955 0.003 264);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.706 0.088 232);
+}
+
+.light {
+  --background: oklch(0.988 0.002 264);
+  --foreground: oklch(0.205 0.006 264);
+
+  --surface-1: oklch(1 0 0);
+  --surface-2: oklch(0.968 0.003 264);
+
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.205 0.006 264);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.006 264);
+
+  --primary: oklch(0.512 0.098 236);
+  --primary-foreground: oklch(0.99 0.002 264);
+
+  --secondary: oklch(0.958 0.003 264);
+  --secondary-foreground: oklch(0.245 0.006 264);
+  --muted: oklch(0.958 0.003 264);
+  --muted-foreground: oklch(0.492 0.012 264);
+  --accent: oklch(0.942 0.012 236);
+  --accent-foreground: oklch(0.245 0.006 264);
+
+  --destructive: oklch(0.545 0.204 27);
+  --border: oklch(0.898 0.004 264);
+  --input: oklch(0.898 0.004 264);
+  --ring: oklch(0.512 0.098 236);
+
+  --positive: oklch(0.502 0.126 158);
+  --positive-foreground: oklch(0.99 0.01 158);
+  --warning: oklch(0.578 0.126 68);
+  --warning-foreground: oklch(0.99 0.01 68);
+  --bounced: oklch(0.534 0.176 34);
+  --bounced-foreground: oklch(0.99 0.01 34);
+  --suppressed: oklch(0.478 0.142 305);
+  --suppressed-foreground: oklch(0.99 0.01 305);
+  --neutral-signal: oklch(0.55 0.014 264);
+
+  --chart-1: oklch(0.512 0.098 236);
+  --chart-2: oklch(0.502 0.126 158);
+  --chart-3: oklch(0.578 0.126 68);
+  --chart-4: oklch(0.478 0.142 305);
+  --chart-5: oklch(0.62 0.02 264);
+
+  --sidebar: oklch(0.968 0.003 264);
+  --sidebar-foreground: oklch(0.205 0.006 264);
+  --sidebar-primary: oklch(0.512 0.098 236);
+  --sidebar-primary-foreground: oklch(0.99 0.002 264);
+  --sidebar-accent: oklch(0.942 0.012 236);
+  --sidebar-accent-foreground: oklch(0.245 0.006 264);
+  --sidebar-border: oklch(0.898 0.004 264);
+  --sidebar-ring: oklch(0.512 0.098 236);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    /* Table-heavy product: figures must line up in every column, everywhere. */
+    font-variant-numeric: tabular-nums;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /* Numbers, timestamps, IDs and email addresses are mono and tabular. */
+  code,
+  kbd,
+  samp,
+  pre,
+  [data-numeric],
+  .font-mono {
+    @apply font-mono;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "ss01", "zero";
+  }
+
+  /* Section 7: visible focus on every interactive element, no exceptions. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

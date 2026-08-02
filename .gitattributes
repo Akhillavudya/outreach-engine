@@ -1,0 +1,9 @@
+# Normalise to LF in the repository. Contributors on Windows still get CRLF in
+# their working copy; CI and Docker see LF either way.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
