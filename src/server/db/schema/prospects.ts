@@ -154,6 +154,10 @@ export const leads = pgTable(
     ),
     index("leads_workspace_stage_idx").on(t.workspaceId, t.stage),
     index("leads_workspace_company_idx").on(t.workspaceId, t.companyId),
+    // Phase 3's default ordering. Without this the grid sorts 10,000 rows on
+    // every page request, including page one, which is the one that decides
+    // whether the app feels fast.
+    index("leads_workspace_created_idx").on(t.workspaceId, t.createdAt.desc()),
   ],
 );
 
@@ -199,6 +203,39 @@ export const leadTags = pgTable(
     uniqueIndex("lead_tags_lead_tag_key").on(t.leadId, t.tagId),
     index("lead_tags_workspace_idx").on(t.workspaceId),
     index("lead_tags_tag_idx").on(t.tagId),
+  ],
+);
+
+/**
+ * A named lead-grid query — `PLAN.md` §8 Phase 3, "Saved views".
+ *
+ * Not in §4's table list; see `DECISIONS.md` D17. The alternative was to keep
+ * views in `localStorage`, which would make them invisible to the command
+ * palette on the server and lose them on a new machine — a saved view that
+ * only exists in one browser is a bookmark, not a feature.
+ *
+ * `query` holds the filter and sort state only. The page number is deliberately
+ * excluded: "everyone who replied" means the same thing on page four, and a
+ * view that reopens on page four of a result set that has since shrunk is a
+ * view that opens empty.
+ */
+export const savedViews = pgTable(
+  "saved_views",
+  {
+    id: primaryId(),
+    workspaceId: workspaceId(),
+    name: text().notNull(),
+    /** A `LeadQuery` minus pagination. Validated by `leadQuerySchema` on read. */
+    query: jsonb().notNull(),
+    /** Order in the views bar. Ties break on name so the list never jitters. */
+    position: integer().notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    index("saved_views_workspace_idx").on(t.workspaceId),
+    // §0 rule 7: saving a view twice under one name updates it rather than
+    // growing a second identical entry the operator then has to tell apart.
+    uniqueIndex("saved_views_workspace_name_key").on(t.workspaceId, t.name),
   ],
 );
 

@@ -119,6 +119,16 @@ jobs:
       - name: Install browsers
         run: npx playwright install --with-deps chromium
 
+      # The authenticated console specs seed a workspace, a session and a
+      # handful of leads directly, so the app database needs its schema here —
+      # not just the throwaway one the integration job migrates.
+      - name: Prepare database
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c 'CREATE EXTENSION IF NOT EXISTS citext;' \
+            -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+          npm run db:migrate
+
       - name: Build
         run: npm run build
 

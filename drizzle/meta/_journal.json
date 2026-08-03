@@ -22,6 +22,13 @@
       "when": 1785691800373,
       "tag": "0002_slow_molten_man",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1785701476798,
+      "tag": "0003_careful_legion",
+      "breakpoints": true
     }
   ]
 }

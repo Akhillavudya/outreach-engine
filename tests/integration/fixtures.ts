@@ -83,6 +83,11 @@ export async function seedWorkspace(label: string): Promise<WorkspaceFixture> {
 
   const importRow = await data.imports.insert({ filename: `${label}.csv` });
 
+  const savedView = await data.savedViews.insert({
+    name: `view-${suffix}`,
+    query: { stage: ["new"], sort: "created", dir: "desc" },
+  });
+
   const campaign = await data.campaigns.insert({
     name: `${label} campaign`,
     mailboxId: mailbox.id,
@@ -196,6 +201,7 @@ export async function seedWorkspace(label: string): Promise<WorkspaceFixture> {
     meetings: meeting.id,
     messages: message.id,
     replies: reply.id,
+    savedViews: savedView.id,
     sequenceSteps: step.id,
     suppressions: suppression.id,
     tags: tag.id,

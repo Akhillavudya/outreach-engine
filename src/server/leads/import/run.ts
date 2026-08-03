@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { refreshLeadStatistics } from "@/server/db/queries/maintenance";
 import type { ScopedDb } from "@/server/db/scoped";
 
 import { columnMappingSchema } from "../csv/mapping";
@@ -341,6 +342,11 @@ export async function runImport(
       },
       "import.complete",
     );
+
+    // After the row says `completed`, because the operator is sent to the grid
+    // the moment it does and this is what decides whether that first page is
+    // fast. See `refreshLeadStatistics` for the measurements.
+    await refreshLeadStatistics();
 
     return {
       importId,

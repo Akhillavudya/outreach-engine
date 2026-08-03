@@ -49,3 +49,6 @@ next-env.d.ts
 
 # local postgres volume
 /.docker-data/
+
+# throwaway probes and dev logs
+/.scratch/

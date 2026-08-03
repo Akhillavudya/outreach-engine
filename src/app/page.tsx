@@ -84,7 +84,7 @@ export default async function StatusPage() {
               <dd className="font-mono">{session.user.role}</dd>
             </dl>
             <div className="flex items-center gap-2">
-              <Button size="sm" render={<Link href="/leads" />}>
+              <Button size="sm" nativeButton={false} render={<Link href="/leads" />}>
                 Leads
               </Button>
               <form

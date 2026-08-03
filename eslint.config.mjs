@@ -80,6 +80,15 @@ const eslintConfig = defineConfig([
     ],
     rules: { "no-restricted-imports": "off" },
   },
+  {
+    // Playwright's fixture API hands each fixture a callback named `use`, which
+    // the React Hooks rules see as React's `use` and then object to on every
+    // count: called inside a try/finally, and from a function that is not a
+    // component. There is no React in these files at all — the rule is matching
+    // on the name alone.
+    files: ["tests/e2e/**/*.ts"],
+    rules: { "react-hooks/rules-of-hooks": "off" },
+  },
   prettier,
 ]);
 

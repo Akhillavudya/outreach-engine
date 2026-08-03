@@ -150,13 +150,18 @@ export function ImportProgressView({
         {progress.errorReportUrl ? (
           <Button
             variant="outline"
+            nativeButton={false}
             render={<a href={progress.errorReportUrl} download />}
           >
             Download the report
           </Button>
         ) : null}
         {done ? (
-          <Button variant="ghost" render={<Link href="/leads/import" />}>
+          <Button
+            variant="ghost"
+            nativeButton={false}
+            render={<Link href="/leads/import" />}
+          >
             Import another file
           </Button>
         ) : null}

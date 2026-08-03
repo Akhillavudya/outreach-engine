@@ -32,14 +32,31 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
  * §0 rule 7 wants constraints to be the idempotency mechanism rather than a
  * check-then-write, which means a conflict is an *expected* outcome that has to
  * be recognised rather than an error to propagate.
+ *
+ * **The cause chain has to be walked.** Drizzle does not surface the driver's
+ * error directly — it wraps it in a `DrizzleQueryError` carrying the failed SQL,
+ * and hangs the original `PostgresError` off `cause`. Checking `error.code` on
+ * the outer object therefore finds nothing, and every `catch` guarded by this
+ * predicate rethrows the conflict it was written to absorb. That is silent while
+ * conflicts stay rare: the callers all pre-check before inserting, so the
+ * constraint only fires under genuine concurrency — a second import running at
+ * the same moment — which is exactly the case the fallbacks exist for and
+ * exactly the case a test does not naturally produce.
+ *
+ * The loop is bounded because an error whose `cause` points back at itself
+ * would otherwise hang the request rather than fail it.
  */
 export function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "23505"
-  );
+  let current: unknown = error;
+
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current !== "object") return false;
+    if ("code" in current && (current as { code?: unknown }).code === "23505")
+      return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+
+  return false;
 }
 
 export interface ExistingLeadMatches {
