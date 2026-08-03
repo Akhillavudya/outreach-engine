@@ -30,3 +30,64 @@ export async function getWorkspaceName(workspaceId: string): Promise<string> {
   // it will find nothing to show, which is the honest outcome.
   return rows[0]?.name ?? "Workspace";
 }
+
+export interface WorkspaceSendingContext {
+  name: string;
+  /** §3.3's global kill switch. Re-read on every send, never cached. */
+  sendingPaused: boolean;
+  /** §3.2: required in the footer of every outbound email. */
+  postalAddress: string | null;
+  timezone: string;
+}
+
+/**
+ * The workspace-level settings the send path needs.
+ *
+ * Read on every send rather than once per worker start, which is what §3.3's
+ * "respected by the worker within one tick" requires of the kill switch: a
+ * cached value would keep sending for as long as the process lived.
+ *
+ * @throws If the workspace has been deleted. Unlike the name lookup above,
+ *   there is no safe neutral answer here — "not paused" would resume sending
+ *   for a tenant that no longer exists.
+ */
+export async function getWorkspaceSendingContext(
+  workspaceId: string,
+): Promise<WorkspaceSendingContext> {
+  const rows = await db
+    .select({
+      name: workspaces.name,
+      sendingPaused: workspaces.sendingPaused,
+      postalAddress: workspaces.postalAddress,
+      timezone: workspaces.timezone,
+    })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) throw new Error(`Workspace ${workspaceId} no longer exists.`);
+  return row;
+}
+
+/** The kill switch — §3.3. Toggled from Settings, obeyed by the worker. */
+export async function setSendingPaused(
+  workspaceId: string,
+  paused: boolean,
+): Promise<void> {
+  await db
+    .update(workspaces)
+    .set({ sendingPaused: paused, updatedAt: new Date() })
+    .where(eq(workspaces.id, workspaceId));
+}
+
+/** §3.2's postal address, and the workspace clock the mailbox defaults to. */
+export async function updateWorkspaceSettings(
+  workspaceId: string,
+  values: { postalAddress?: string | null; timezone?: string; name?: string },
+): Promise<void> {
+  await db
+    .update(workspaces)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(workspaces.id, workspaceId));
+}

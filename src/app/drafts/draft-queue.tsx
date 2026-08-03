@@ -16,6 +16,7 @@ import {
   rejectDraftAction,
 } from "@/server/ai/actions";
 import type { DraftRow } from "@/server/db/queries/generations";
+import { sendDraftAction } from "@/server/sending/actions";
 
 /**
  * The review queue's interactive half — `PLAN.md` §8 Phase 4.
@@ -413,6 +414,33 @@ function DraftDetail({ draft }: { draft: DraftRow }): React.JSX.Element {
         >
           Reject
         </Button>
+        {/*
+          The manual send path — Phase 6's `enrollment.tick` is what will create
+          messages in volume. Only offered once the draft is approved, because
+          the worker sends whatever is queued and "approve" is the step where a
+          person takes responsibility for the words.
+
+          It queues rather than sends: every rule in §3.3 — kill switch,
+          suppression, cap, warm-up, window — is applied by the worker
+          immediately before the API call, so this button cannot bypass any of
+          them and does not pretend to know the outcome.
+        */}
+        {draft.accepted === true ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={pending || !draft.email}
+            onClick={() =>
+              run(
+                () => sendDraftAction({ generationId: draft.generationId }),
+                "Queued. The worker sends it inside the mailbox's window, spaced from the last send.",
+              )
+            }
+          >
+            {draft.email ? "Send" : "No email address"}
+          </Button>
+        ) : null}
         {draft.accepted !== null ? (
           <span className="font-mono text-[11px] text-muted-foreground">
             already {draft.accepted ? "approved" : "rejected"}

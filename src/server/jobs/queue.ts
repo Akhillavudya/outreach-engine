@@ -1,0 +1,93 @@
+import "server-only";
+
+import type { PgBoss } from "pg-boss";
+
+import { createBoss, ensureQueues } from "@/worker/boss";
+import { SEND_OPTIONS } from "@/worker/jobs/define";
+import { QUEUES, type MessageSendPayload } from "@/worker/queues";
+
+/**
+ * The application's side of the queue — how a Server Action hands work to the
+ * worker.
+ *
+ * §2 is explicit that job *execution* must not happen in a route handler or a
+ * serverless function. Enqueueing is the other half of that rule and belongs
+ * here: the action writes a row, sends a job, and returns; the worker does the
+ * thing that can fail slowly.
+ *
+ * The producer instance is memoised on `globalThis` for the same reason the
+ * database handle is (`src/server/db/index.ts`): Next re-evaluates modules on
+ * every hot reload, and a fresh connection pool per reload exhausts Postgres
+ * within a few minutes of editing.
+ */
+
+const globalForQueue = globalThis as unknown as {
+  __outreachBoss?: Promise<PgBoss>;
+};
+
+async function connect(): Promise<PgBoss> {
+  const boss = createBoss("producer");
+  await boss.start();
+  // Idempotent, and needed because the app may be deployed before the worker
+  // has ever run — a `send` to a queue that does not exist fails.
+  await ensureQueues(boss);
+  return boss;
+}
+
+function producer(): Promise<PgBoss> {
+  globalForQueue.__outreachBoss ??= connect().catch((cause: unknown) => {
+    // A failed connection must not be memoised, or every later enqueue in this
+    // process would replay the same stale rejection.
+    delete globalForQueue.__outreachBoss;
+    throw cause;
+  });
+  return globalForQueue.__outreachBoss;
+}
+
+export interface EnqueueOptions {
+  /** Hold the job until this instant. Used for scheduling, not for pacing. */
+  startAfter?: Date;
+}
+
+/**
+ * Queues one message for sending.
+ *
+ * The singleton key is the message id, so the same message cannot be queued
+ * twice — §0 rule 7's "use idempotency keys and unique constraints, not 'check
+ * then write'". It is belt-and-braces with `claimMessageForSend`, which stops a
+ * duplicate that slips past this from actually sending; the two guard different
+ * halves of the same problem, and neither is sufficient alone.
+ *
+ * @returns The job id, or `null` when pg-boss deduplicated it against a job
+ *   that is already queued for this message.
+ */
+export async function enqueueMessageSend(
+  payload: MessageSendPayload,
+  options: EnqueueOptions = {},
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.messageSend, payload, {
+    ...SEND_OPTIONS,
+    singletonKey: `message.send:${payload.messageId}`,
+    ...(options.startAfter ? { startAfter: options.startAfter } : {}),
+  });
+}
+
+/**
+ * Whether the queue is reachable, for `/api/health`.
+ *
+ * §2 wants health to report "DB + queue + mailbox status"; this is the queue
+ * half. It answers whether *this* process can talk to the queue, which is not
+ * the same as whether a worker is running — that needs the worker's own
+ * heartbeat and belongs to Phase 10's observability work.
+ */
+export async function pingQueue(): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const boss = await producer();
+    await boss.getQueue(QUEUES.messageSend);
+    return { ok: true };
+  } catch (cause) {
+    return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
+  }
+}

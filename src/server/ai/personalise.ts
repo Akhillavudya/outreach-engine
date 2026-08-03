@@ -341,8 +341,10 @@ type GenerationRow = Awaited<ReturnType<ScopedDb["aiGenerations"]["findById"]>>;
  * failure rows and anything written before this field existed: an unknown
  * confidence is not a high one.
  *
- * TODO(phase-5): `message.send` calls this immediately before the Gmail API
- * call, in the check chain alongside kill switch, doNotContact and suppression.
+ * Called by `message.send` immediately before the Gmail API call, in the check
+ * chain alongside kill switch, doNotContact and suppression — but only for a
+ * message with no human approver on it. A draft the operator read and pressed
+ * Send on is not an auto-send, and the refusal below says as much.
  */
 export function autoSendDecision(row: NonNullable<GenerationRow>): {
   allowed: boolean;

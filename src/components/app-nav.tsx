@@ -25,6 +25,7 @@ const LINKS = [
   { href: "/drafts", label: "Drafts" },
   { href: "/ai/playground", label: "Playground" },
   { href: "/ai/costs", label: "Usage" },
+  { href: "/settings", label: "Sending" },
 ];
 
 export function AppNav({ workspaceName }: { workspaceName: string }): React.JSX.Element {

@@ -453,3 +453,119 @@ The verifier's honest claim is therefore one-sided: it proves an address
 mail; the mailbox is unproven", and the reason string says so. The enum value
 stays in the schema for when a paid verifier is installed behind the same
 `EmailVerifier` interface.
+
+---
+
+## D22 — The daily cap is one atomic upsert, not `SELECT ... FOR UPDATE`
+
+**`PLAN.md` §3.3 says:** "Per-mailbox daily cap enforced by an atomic counter
+row (`SELECT ... FOR UPDATE` on `daily_send_counters`), not by counting
+messages."
+
+**Built:** the counter row is exactly as specified, but the lock is taken by a
+single `INSERT … ON CONFLICT DO UPDATE … WHERE sent_count < limit`
+(`reserveSendSlot`, `src/server/db/queries/sending.ts`).
+
+The two give the same guarantee — the conflict path takes the same row-level
+exclusive lock, and concurrent callers serialise on it. The single statement is
+the safer shape for one reason: **the lock must not be held across the Gmail API
+call.** A read-modify-write spanning `SELECT FOR UPDATE` → network → `UPDATE`
+keeps a transaction open for the duration of an HTTP request, serialising every
+send from the mailbox behind the slowest one and holding a connection hostage to
+a 45-second timeout.
+
+So the slot is reserved first, the send happens outside any transaction, and
+`releaseSendSlot` returns the slot only when the send *provably* did not happen.
+The consequence is deliberate and documented at the call site: an **ambiguous**
+failure keeps its slot, because counting a message that may already be in the
+prospect's inbox is the conservative error.
+
+One case the upsert cannot express alone: a limit of zero has no row to conflict
+with on the first send of the day, so the insert would grant it. That is guarded
+explicitly, and covered by a test.
+
+---
+
+## D23 — `GET /api/u/<token>` shows a page; `POST` unsubscribes
+
+**`PLAN.md` §3.2 says:** "Unsubscribe link in every outbound email, HMAC-signed
+token, one-click, no login."
+
+**Built:** one click, over `POST`. `GET` renders a page with a single button.
+
+"One-click" reads like the link should act on sight, and RFC 8058's one-click
+does — but over `POST`, which is why the header pair is `List-Unsubscribe` plus
+`List-Unsubscribe-Post: List-Unsubscribe=One-Click`. Corporate link scanners
+(Outlook SafeLinks, Barracuda, every security gateway) fetch every URL in every
+inbound message before the human sees it. A `GET` that unsubscribed would
+silently suppress a meaningful share of recipients who never touched the link,
+and the operator would read the result as their copy being disliked.
+
+RFC 7231 §4.2.1 requires `GET` to be safe anyway. The recipient still clicks once
+from the mail; the scanner clicks nothing. The mail client acting on the header
+never sees the page — it `POST`s and gets a 204.
+
+Both methods are rate-limited by IP, and an invalid token gets the same page as
+a forged one, so nothing about which failed leaks.
+
+---
+
+## D24 — The rate limiter is in-process
+
+**`PLAN.md`** asks for the tracking pixel endpoint to be rate-limited and does
+not say how.
+
+**Built:** an in-memory sliding window (`src/server/http/rate-limit.ts`), not
+Redis.
+
+This is a single-operator system running as one app instance (§1). A shared
+store would be a second piece of infrastructure to run, monitor and pay for in
+order to rate-limit traffic that one process already sees all of.
+
+The trade-off is explicit rather than hidden: **behind more than one instance
+the effective limit multiplies by the instance count.** That is acceptable for
+requests that are cheap and idempotent, which is why the limiter guards only the
+two public endpoints and nothing that spends money or sends mail. Memory is
+bounded by an LRU cap that prefers to evict keys *below* their limit, so a flood
+of throwaway keys cannot buy an attacker a reset.
+
+---
+
+## D25 — Phase 4's confidence gate does not apply to a human-approved message
+
+**`PLAN.md` §8 Phase 4's DoD says:** "Low-confidence generations are blocked
+from auto-send."
+
+**Built:** `message.send` consults `autoSendDecision` only for a message with no
+`approvedBy`.
+
+The gate is on *auto*-send, and its own refusal text names the escape hatch:
+"Add context and regenerate, **or send it by hand**." A draft the operator
+opened, read, edited and pressed Send on is not an auto-send, and blocking it
+would leave that sentence describing something the system does not allow.
+
+Phase 4's DoD stays true because the distinction is structural rather than a
+flag: a message created by Phase 6's `enrollment.tick` has no approver, so it is
+still blocked. Only the manual path in `sendDraftAction` sets `approvedBy`, and
+only after `acceptDraftAction` has recorded a human verdict.
+
+---
+
+## D26 — The unsubscribe suppression is written outside the transaction, and first
+
+`recordUnsubscribe` does four things: write a `suppressions` row, mark the lead
+`doNotContact`, stop every running enrolment, and write an activity. Writes 2–4
+are one transaction. Write 1 is deliberately outside it, and before it.
+
+**Postgres aborts a transaction on any statement error**, including the unique
+violation that §0 rule 7 relies on to make this idempotent. Absorbing that
+conflict inside the transaction leaves every subsequent statement failing with
+`25P02` — the `catch` swallows the error and the transaction is dead anyway.
+Outside, the conflict is recoverable, which is what "the constraint is the
+idempotency mechanism" actually requires.
+
+The ordering also puts the failure window on the safe side. If the process dies
+between the suppression and the rest, the address is on the list — and §3.2
+checks that list immediately before every send, so the scheduled follow-up is
+refused regardless of the enrolment still looking active. The opposite order
+would leave a stopped enrolment beside a contactable address.

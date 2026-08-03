@@ -59,5 +59,17 @@ export async function pingDatabase(): Promise<void> {
   await sql`select 1`;
 }
 
+/**
+ * Closes the pool.
+ *
+ * Exported for the worker's graceful shutdown: it is a long-lived process that
+ * owns its exit, unlike the app, and it must not leave a connection open while
+ * the platform waits to reap it. Exported from here rather than having the
+ * worker reach for the raw `sql` tag, which the lint rule rightly forbids.
+ */
+export async function closeDatabase(): Promise<void> {
+  await sql.end({ timeout: 5 });
+}
+
 export type { Database };
 export { schema };

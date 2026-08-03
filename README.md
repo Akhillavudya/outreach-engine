@@ -18,8 +18,11 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | 0     | Foundation                         | shipped     |
 | 1     | Data model, tenancy, auth          | shipped     |
 | 2     | Lead ingestion                     | shipped     |
-| 3     | Lead database UI                   | next        |
-| 4–10  | See `PLAN.md` §8                   | not started |
+| 3     | Lead database UI                   | shipped     |
+| 4     | AI personalisation                 | shipped     |
+| 5     | Sending engine                     | shipped     |
+| 6     | Sequences & scheduling             | next        |
+| 7–10  | See `PLAN.md` §8                   | not started |
 
 ## Requirements
 
@@ -53,7 +56,13 @@ Then:
 npm run db:up        # postgres 16 on localhost:5433, plus outreach_test
 npm run db:migrate   # apply migrations
 npm run dev          # http://localhost:3000
+npm run worker       # separate terminal — nothing sends without it
 ```
+
+The worker is its own always-on process, not a route handler. Sending, token
+refresh and (from Phase 6) scheduled follow-ups all run there. With the app up
+and the worker down, messages queue and wait; nothing is lost and nothing goes
+out.
 
 `GET /api/health` reports database, queue, and mailbox status. It returns 503
 only when the database is unreachable — a degraded queue still returns 200 so a
@@ -64,6 +73,7 @@ load balancer does not pull the app for a transient hiccup.
 | Command                    | What it does                                             |
 | -------------------------- | -------------------------------------------------------- |
 | `npm run dev`              | Next dev server                                          |
+| `npm run worker`           | Queue worker. Sends mail; required for anything to send  |
 | `npm run build`            | Production build                                         |
 | `npm run verify`           | lint → typecheck → build → unit tests (run before commit) |
 | `npm run test`             | Unit tests. Hermetic: no Docker, no DB, no network        |
@@ -155,6 +165,43 @@ occupies in the file.
 Local-business search needs `OSM_CONTACT_EMAIL` set — OpenStreetMap's usage
 policy requires a contact address in every request, and the adapter reports
 itself as unconfigured rather than sending an anonymous one.
+
+### Sending
+
+Mail goes out through a Gmail account connected in **Settings → Sending**. The
+grant is incremental: signing in asks for identity, connecting a mailbox asks
+for `gmail.send` on top. Tokens are stored AES-256-GCM encrypted, sealed under
+the mailbox id and column name, so a ciphertext moved between rows or columns
+fails to open rather than quietly authorising the wrong account.
+
+Every send runs the same chain immediately before the API call, never at
+enrolment time: kill switch → do-not-contact → suppression → mailbox health →
+confidence gate → sending window → warm-up and daily cap. A check that fails
+writes `skipped` with a reason on the message *and* on the lead's timeline —
+never a silent drop.
+
+Three guarantees have tests rather than comments
+(`tests/integration/sending.test.ts`):
+
+- **The daily cap holds under twenty concurrent jobs.** One atomic
+  `INSERT … ON CONFLICT DO UPDATE … WHERE sent_count < limit` reserves the slot;
+  twenty jobs against a cap of five produce exactly five Gmail calls.
+- **A suppressed address is never sent to** — per-address or whole-domain, and
+  the check runs after the message was queued, because the list changes in
+  between.
+- **The kill switch halts the next send**, because the flag is read per send
+  rather than cached when the worker started.
+
+Warm-up is a function of `warmupStartedAt` — day 1 is 10 sends, +5/day to the
+cap — so it cannot be raised by editing a number. Sends from one mailbox are
+spaced by 45–240 seconds of jitter, applied as a *deferral* rather than an
+in-process sleep, so a worker restart never leaves a slot consumed by a message
+that was not sent.
+
+Every outbound email carries the workspace's postal address and an HMAC-signed
+one-click unsubscribe link (RFC 8058). Sending is blocked outright until a
+postal address is set. Open tracking is opt-in per campaign, off by default, and
+labelled unreliable everywhere it is shown.
 
 ### Rules enforced by tooling, not by memory
 

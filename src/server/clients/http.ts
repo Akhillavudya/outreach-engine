@@ -33,6 +33,13 @@ export class HttpError extends Error {
       status?: number;
       attempts: number;
       retryAfterMs?: number;
+      /**
+       * The error response body, truncated. Providers put the actionable part
+       * of a failure here — Google answers a revoked mailbox grant and a
+       * mistyped client secret with the same bare 400, and only the body says
+       * which — so a client that maps errors needs to see it.
+       */
+      body?: string;
     },
     options?: { cause?: unknown },
   ) {
@@ -108,6 +115,26 @@ function parseRetryAfter(header: string | null): number | undefined {
   if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
   const date = Date.parse(header);
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+/** Cap on the captured error body — enough to carry a provider error code. */
+const ERROR_BODY_LIMIT = 1_000;
+
+/**
+ * Reads an error response's body for {@link HttpError.context}.
+ *
+ * Never throws and never rejects: this runs while an error is already being
+ * constructed, and a body that cannot be read must not replace the real
+ * failure with a confusing one.
+ */
+async function readErrorBody(response: Response): Promise<string | undefined> {
+  try {
+    const text = await response.text();
+    if (text.length === 0) return undefined;
+    return text.length > ERROR_BODY_LIMIT ? `${text.slice(0, ERROR_BODY_LIMIT)}…` : text;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -199,7 +226,13 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
             lastError = new HttpError(
               `${request.method ?? "GET"} ${url} failed with ${response.status}.`,
               kind,
-              { url, status: response.status, attempts: attempt, retryAfterMs },
+              {
+                url,
+                status: response.status,
+                attempts: attempt,
+                retryAfterMs,
+                body: await readErrorBody(response),
+              },
             );
 
             // A 4xx that is not 429 will fail identically next time.
