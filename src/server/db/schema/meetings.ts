@@ -12,6 +12,7 @@ import {
 
 import { citext, primaryId, timestamps } from "./_shared";
 import { users, workspaceId } from "./identity";
+import { messages } from "./messaging";
 import { leads } from "./prospects";
 
 /**
@@ -71,7 +72,14 @@ export const tasks = pgTable(
     workspaceId: workspaceId(),
     leadId: uuid().references(() => leads.id, { onDelete: "cascade" }),
     userId: uuid().references(() => users.id, { onDelete: "set null" }),
-    /** e.g. `review_draft`, `follow_up_reply`, `pre_meeting_brief`. */
+    /**
+     * The message this task is about, where there is one. §8 Phase 6 puts
+     * manual-assist (LinkedIn/WhatsApp) on this table, and that page must show
+     * *this step's* rendered body with a copy button — with only `leadId` it
+     * would have to guess which of the lead's messages it meant.
+     */
+    messageId: uuid().references(() => messages.id, { onDelete: "cascade" }),
+    /** e.g. `review_draft`, `send_linkedin`, `send_whatsapp`, `add_context`. */
     type: text().notNull(),
     title: text().notNull(),
     dueAt: timestamp({ withTimezone: true }),
@@ -81,6 +89,12 @@ export const tasks = pgTable(
   (t) => [
     index("tasks_workspace_idx").on(t.workspaceId),
     index("tasks_lead_idx").on(t.leadId),
+    index("tasks_message_idx").on(t.messageId),
+    // §0 rule 7: `message.render` runs twice and must not mint a second task.
+    // Idempotent by constraint, not by check-then-write.
+    uniqueIndex("tasks_message_type_key")
+      .on(t.messageId, t.type)
+      .where(sql`message_id is not null`),
     // The operator's queue: open tasks, soonest first.
     index("tasks_open_idx")
       .on(t.workspaceId, t.dueAt)

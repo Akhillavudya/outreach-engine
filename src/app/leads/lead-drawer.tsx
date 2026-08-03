@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
@@ -25,6 +26,8 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { generateDraftAction } from "@/server/ai/actions";
+import { enrolLeadAction, enrollmentAction } from "@/server/campaigns/actions";
+import type { LeadEnrollment } from "@/server/db/queries/campaigns";
 import {
   getLeadDetailAction,
   setLeadTagsAction,
@@ -65,12 +68,14 @@ export function LeadDrawer({
   leadId,
   facets,
   owners,
+  campaigns,
   onClose,
   onNavigate,
 }: {
   leadId: string | null;
   facets: LeadFacets;
   owners: { id: string; name: string | null; email: string }[];
+  campaigns: { id: string; name: string; status: string }[];
   onClose: () => void;
   /** `j`/`k` keep working with the drawer open. */
   onNavigate: (direction: -1 | 1) => void;
@@ -87,6 +92,7 @@ export function LeadDrawer({
           leadId={leadId}
           facets={facets}
           owners={owners}
+          campaigns={campaigns}
           onClose={onClose}
           onNavigate={onNavigate}
         />
@@ -99,12 +105,14 @@ function DrawerBody({
   leadId,
   facets,
   owners,
+  campaigns,
   onClose,
   onNavigate,
 }: {
   leadId: string;
   facets: LeadFacets;
   owners: { id: string; name: string | null; email: string }[];
+  campaigns: { id: string; name: string; status: string }[];
   onClose: () => void;
   onNavigate: (direction: -1 | 1) => void;
 }): React.JSX.Element {
@@ -114,6 +122,7 @@ function DrawerBody({
   const [, startTransition] = useTransition();
   const [drafting, startDrafting] = useTransition();
   const [draftResult, setDraftResult] = useState<string | null>(null);
+  const [sequenceMessage, setSequenceMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,6 +138,15 @@ function DrawerBody({
       cancelled = true;
     };
   }, [leadId]);
+
+  /** Re-reads the drawer after something outside `apply` changed the lead. */
+  const reload = (): void => {
+    startTransition(async () => {
+      const refreshed = await getLeadDetailAction(leadId);
+      if (refreshed.ok) setPayload(refreshed.data);
+      router.refresh();
+    });
+  };
 
   const apply = (patch: Parameters<typeof updateLeadAction>[1]): void => {
     startTransition(async () => {
@@ -344,6 +362,51 @@ function DrawerBody({
             >
               {drafting ? "Drafting…" : "Draft email"}
             </Button>
+
+            {/* Phase 6. Enrolling is reversible in one click from the list
+                below, so it does not confirm — see §7's rule about not
+                training the operator to dismiss dialogs. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" size="sm" disabled={lead.doNotContact}>
+                    Enrol
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="start" className="w-64">
+                {campaigns.length === 0 ? (
+                  <DropdownMenuNote className="max-w-64">
+                    No campaigns yet. A campaign holds the steps this lead would
+                    receive.
+                  </DropdownMenuNote>
+                ) : (
+                  campaigns.map((campaign) => (
+                    <DropdownMenuItem
+                      key={campaign.id}
+                      onClick={() =>
+                        startTransition(async () => {
+                          setSequenceMessage(null);
+                          const result = await enrolLeadAction({
+                            leadId: lead.id,
+                            campaignId: campaign.id,
+                          });
+                          setSequenceMessage(
+                            result.ok ? result.data.message : result.error,
+                          );
+                          if (result.ok) reload();
+                        })
+                      }
+                    >
+                      <span className="flex-1 truncate">{campaign.name}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {campaign.status}
+                      </span>
+                    </DropdownMenuItem>
+                  ))
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           {draftResult ? (
@@ -418,6 +481,29 @@ function DrawerBody({
 
             <Separator />
 
+            <section aria-labelledby="sequences" className="flex flex-col gap-2 p-4">
+              <h3
+                id="sequences"
+                className="text-xs font-medium tracking-tight text-muted-foreground"
+              >
+                Sequences
+              </h3>
+              <Sequences
+                enrollments={payload.enrollments}
+                onChanged={(message) => {
+                  setSequenceMessage(message);
+                  reload();
+                }}
+              />
+              {sequenceMessage ? (
+                <p aria-live="polite" className="text-xs text-muted-foreground">
+                  {sequenceMessage}
+                </p>
+              ) : null}
+            </section>
+
+            <Separator />
+
             <section aria-labelledby="timeline" className="flex flex-col gap-3 p-4">
               <h3
                 id="timeline"
@@ -432,6 +518,171 @@ function DrawerBody({
       )}
     </DialogContent>
   );
+}
+
+/**
+ * Which sequences this lead is in — Phase 6's half of the drawer.
+ *
+ * `nextRunAt` is the line that matters: it is the system stating, before the
+ * fact, what it is about to do to this person and when. §7 asks for every
+ * automated decision to be visible, and for one lead this is that promise.
+ */
+const ENROLLMENT_STATUS: Record<
+  LeadEnrollment["status"],
+  { glyph: string; label: string; className: string }
+> = {
+  active: { glyph: "●", label: "active", className: "text-primary" },
+  paused: { glyph: "⏸", label: "paused", className: "text-amber-600 dark:text-amber-500" },
+  completed: { glyph: "✓", label: "finished", className: "text-muted-foreground" },
+  stopped_replied: {
+    glyph: "↩",
+    label: "stopped — they replied",
+    className: "text-emerald-600 dark:text-emerald-500",
+  },
+  stopped_bounced: {
+    glyph: "✕",
+    label: "stopped — bounced",
+    className: "text-destructive",
+  },
+  stopped_unsubscribed: {
+    glyph: "⊘",
+    label: "stopped — unsubscribed",
+    className: "text-destructive",
+  },
+  stopped_manual: { glyph: "■", label: "stopped by you", className: "text-muted-foreground" },
+};
+
+function Sequences({
+  enrollments,
+  onChanged,
+}: {
+  enrollments: LeadEnrollment[];
+  onChanged: (message: string) => void;
+}): React.JSX.Element {
+  const [pending, startTransition] = useTransition();
+  /** Stopping cancels every pending step, so it takes a second click. */
+  const [confirmStopId, setConfirmStopId] = useState<string | null>(null);
+
+  if (enrollments.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Not in any sequence. Use Enrol above to put this lead into a campaign.
+      </p>
+    );
+  }
+
+  const act = (enrollmentId: string, action: "pause" | "resume" | "stop"): void => {
+    if (action === "stop" && confirmStopId !== enrollmentId) {
+      setConfirmStopId(enrollmentId);
+      return;
+    }
+    startTransition(async () => {
+      const result = await enrollmentAction({ enrollmentId, action });
+      setConfirmStopId(null);
+      onChanged(result.ok ? result.data.message : result.error);
+    });
+  };
+
+  return (
+    <ul className="flex flex-col gap-2">
+      {enrollments.map((enrollment) => {
+        const style = ENROLLMENT_STATUS[enrollment.status];
+        const live = enrollment.status === "active" || enrollment.status === "paused";
+
+        return (
+          <li
+            key={enrollment.enrollmentId}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border px-3 py-2"
+          >
+            <Link
+              href={`/campaigns/${enrollment.campaignId}`}
+              className="min-w-0 flex-1 truncate text-sm underline-offset-4 hover:underline"
+            >
+              {enrollment.campaignName}
+            </Link>
+
+            <span className={`font-mono text-xs ${style.className}`}>
+              <span aria-hidden="true">{style.glyph}</span> {style.label}
+            </span>
+
+            <span className="font-mono text-xs text-muted-foreground">
+              step {enrollment.currentStep + 1}
+              {enrollment.stepCount > 0 ? ` of ${enrollment.stepCount}` : ""}
+            </span>
+
+            <span className="w-full font-mono text-[11px] text-muted-foreground">
+              {enrollment.status === "active" && enrollment.nextRunAt ? (
+                <>
+                  next{" "}
+                  <time
+                    dateTime={enrollment.nextRunAt.toISOString()}
+                    title={enrollment.nextRunAt.toISOString()}
+                  >
+                    {relativeTime(enrollment.nextRunAt)}
+                  </time>
+                </>
+              ) : enrollment.status === "paused" ? (
+                "paused — nothing is scheduled"
+              ) : (
+                `enrolled ${new Date(enrollment.enrolledAt).toLocaleDateString()}`
+              )}
+            </span>
+
+            {live ? (
+              <span className="flex gap-1">
+                {enrollment.status === "active" ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => act(enrollment.enrollmentId, "pause")}
+                  >
+                    Pause
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => act(enrollment.enrollmentId, "resume")}
+                  >
+                    Resume
+                  </Button>
+                )}
+                <Button
+                  variant={
+                    confirmStopId === enrollment.enrollmentId ? "destructive" : "ghost"
+                  }
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => act(enrollment.enrollmentId, "stop")}
+                >
+                  {confirmStopId === enrollment.enrollmentId ? "Confirm stop" : "Stop"}
+                </Button>
+              </span>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** "in 3 days" / "2 hours ago", with the exact instant in the title attribute. */
+function relativeTime(when: Date): string {
+  const diff = when.getTime() - Date.now();
+  const abs = Math.abs(diff);
+  const units: [number, Intl.RelativeTimeFormatUnit][] = [
+    [86_400_000, "day"],
+    [3_600_000, "hour"],
+    [60_000, "minute"],
+  ];
+
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  for (const [ms, unit] of units) {
+    if (abs >= ms) return formatter.format(Math.round(diff / ms), unit);
+  }
+  return "now";
 }
 
 function Field({ label, value }: { label: string; value: string }): React.JSX.Element {

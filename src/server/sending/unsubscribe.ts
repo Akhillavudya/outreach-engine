@@ -1,5 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
-
+import { stopEnrollments } from "@/server/campaigns/stop";
 import type { LinkClaims } from "@/server/crypto/links";
 import type { ScopedDb } from "@/server/db/scoped";
 import { emailDomain } from "@/server/leads/normalise";
@@ -90,7 +89,13 @@ export async function recordUnsubscribe(
       );
     }
 
-    const enrollmentsStopped = await stopEnrollments(tx, lead.id);
+    // Shared with the reply and bounce paths since Phase 6 — one place decides
+    // what "stop everything for this lead" means, and it now cancels pending
+    // message rows as well as enrolments. `writeActivity` is off because the
+    // fuller entry below already says all of this.
+    const { enrollmentsStopped } = await stopEnrollments(tx, lead.id, "unsubscribed", {
+      writeActivity: false,
+    });
 
     // The event is attributed to the message that carried the link where the
     // token names one. Without it the operator can see *that* someone left but
@@ -149,33 +154,6 @@ async function insertSuppression(
     if (!isUniqueViolation(cause)) throw cause;
     return false;
   }
-}
-
-/**
- * §4's `stopped_unsubscribed`. Only enrolments that are still running are
- * touched — a `stopped_replied` enrolment already ended for a better reason,
- * and overwriting it would lose why the sequence actually stopped.
- */
-const RUNNING: readonly ["active", "paused"] = ["active", "paused"];
-
-async function stopEnrollments(data: ScopedDb, leadId: string): Promise<number> {
-  const running = await data.enrollments.findMany({
-    where: (t) => and(eq(t.leadId, leadId), inArray(t.status, [...RUNNING])),
-  });
-
-  for (const enrollment of running) {
-    await data.enrollments.update(
-      enrollment.id,
-      {
-        status: "stopped_unsubscribed",
-        nextRunAt: null,
-        completedAt: new Date(),
-      },
-      "enrollment.stopped_unsubscribed",
-    );
-  }
-
-  return running.length;
 }
 
 /**

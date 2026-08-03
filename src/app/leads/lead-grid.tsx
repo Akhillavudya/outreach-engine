@@ -93,6 +93,8 @@ export function LeadGrid({
   const [allMatching, setAllMatching] = useState(false);
   /** Row the keyboard is on. Independent of selection: `j` moves, `x` selects. */
   const [cursor, setCursor] = useState(0);
+  /** The bulk bar's campaign list, opened by the `e` shortcut as well as by click. */
+  const [enrolOpen, setEnrolOpen] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
@@ -318,6 +320,19 @@ export function LeadGrid({
           if (row) toggleRow(row.id);
           break;
         }
+        /*
+          `e` enrols. It does not pick a campaign for the operator — it selects
+          the row under the cursor if nothing is selected yet, then opens the
+          same campaign list the Enrol button opens. §7 wants the keyboard to
+          reach every action, not to make irreversible choices on one keystroke.
+        */
+        case "e": {
+          event.preventDefault();
+          const row = rows[cursor];
+          if (selectedIds.length === 0 && row) toggleRow(row.id);
+          if (selectedIds.length > 0 || row) setEnrolOpen(true);
+          break;
+        }
         case "Enter": {
           const row = rows[cursor];
           if (row) {
@@ -367,6 +382,8 @@ export function LeadGrid({
         facets={facets}
         context={context}
         onDone={clearSelection}
+        enrolOpen={enrolOpen}
+        onEnrolOpenChange={setEnrolOpen}
       />
 
       {someSelected && pageSelected && page.total > rows.length ? (
@@ -587,6 +604,7 @@ export function LeadGrid({
         leadId={openLeadId}
         facets={facets}
         owners={context.owners}
+        campaigns={context.campaigns}
         onClose={() => openLead(null)}
         onNavigate={(direction) => {
           const current = rows.findIndex((row) => row.id === openLeadId);

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 
-import type { GmailClient } from "@/server/clients/google";
 import { signLinkToken, verifyLinkToken } from "@/server/crypto/links";
 import { sendCountForDate } from "@/server/db/queries/sending";
 import { setSendingPaused, updateWorkspaceSettings } from "@/server/db/queries/workspace";
@@ -14,6 +13,7 @@ import { sendMessage } from "@/server/sending/send";
 import { recordUnsubscribe } from "@/server/sending/unsubscribe";
 
 import { dropWorkspace, seedWorkspace, type WorkspaceFixture } from "./fixtures";
+import { decodeParts, fakeGmail } from "./gmail";
 
 /**
  * Phase 5's Definition of Done, against a real database and a fake Gmail:
@@ -28,19 +28,6 @@ import { dropWorkspace, seedWorkspace, type WorkspaceFixture } from "./fixtures"
  * exactly the parts whose behaviour under concurrency cannot be reasoned about
  * from the code alone. §2 forbids a mocked database for the same reason.
  */
-
-/** Records every send and answers like Gmail would. */
-function fakeGmail(): GmailClient & { sent: { raw: string }[] } {
-  const sent: { raw: string }[] = [];
-  return {
-    sent,
-    async send(request) {
-      sent.push({ raw: request.raw });
-      const n = sent.length;
-      return { messageId: `provider-msg-${n}`, threadId: `provider-thread-${n}` };
-    },
-  };
-}
 
 /** Always inside the window, on every day, so only the cap is under test. */
 const ALWAYS_OPEN = {
@@ -117,30 +104,6 @@ async function seedMessage(
   });
 
   return { messageId: message.id, leadId: lead.id };
-}
-
-/**
- * Decodes every base64 body part of a multipart message and joins them.
- *
- * The text and HTML parts are both base64-encoded, so a `toContain` against the
- * raw message can only ever see the headers — and would pass just as happily
- * against a message whose footer was empty.
- */
-function decodeParts(raw: string): string {
-  const boundary = /boundary="([^"]+)"/.exec(raw)?.[1];
-  if (!boundary) return raw;
-
-  return raw
-    .split(`--${boundary}`)
-    .slice(1, -1)
-    .map((part) => {
-      const blank = part.indexOf("\r\n\r\n");
-      if (blank === -1) return "";
-      return Buffer.from(part.slice(blank + 4).replace(/\s+/g, ""), "base64").toString(
-        "utf8",
-      );
-    })
-    .join("\n");
 }
 
 async function counterToday(): Promise<number> {

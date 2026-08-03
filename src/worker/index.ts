@@ -4,6 +4,8 @@ import { serverEnv } from "@/env";
 import { closeDatabase, pingDatabase } from "@/server/db";
 
 import { createBoss, ensureQueues } from "./boss";
+import { enrollmentTickJob } from "./jobs/enrollment-tick";
+import { messageRenderJob } from "./jobs/message-render";
 import { messageSendJob } from "./jobs/message-send";
 import { mailboxHealthcheckJob } from "./jobs/mailbox-healthcheck";
 import { registerJob } from "./jobs/define";
@@ -19,15 +21,24 @@ import { QUEUES } from "./queues";
  * Run with `npm run worker`. Deployed as its own always-on service reading the
  * same `DATABASE_URL` as the app.
  *
- * Phase 5 registers two of §5's jobs: `message.send` and `mailbox.healthcheck`.
- * The rest arrive with the phases that need them — `enrollment.tick` and
- * `message.render` in Phase 6, `mailbox.sync` and `reply.classify` in Phase 7 —
- * and a queue registered here with no producer would be a worker that looks
- * busier than it is.
+ * Four of §5's jobs are registered: `enrollment.tick`, `message.render`,
+ * `message.send` and `mailbox.healthcheck`. The rest arrive with the phases that
+ * need them — `mailbox.sync` and `reply.classify` in Phase 7 — and a queue
+ * registered here with no producer would be a worker that looks busier than it
+ * is.
  */
 
 /** §5's cron for `mailbox.healthcheck`. */
 const HEALTHCHECK_CRON = "0 * * * *";
+
+/**
+ * §5's cron for `enrollment.tick`.
+ *
+ * Five minutes is the resolution of every follow-up in the system. It is fine
+ * because delays are measured in days: a step due at 09:00 goes out by 09:05,
+ * and nothing about a cold email is improved by the other four minutes.
+ */
+const ENROLLMENT_TICK_CRON = "*/5 * * * *";
 
 async function main(): Promise<void> {
   const env = serverEnv();
@@ -45,16 +56,27 @@ async function main(): Promise<void> {
   await boss.start();
   await ensureQueues(boss);
 
+  await registerJob(boss, enrollmentTickJob);
+  await registerJob(boss, messageRenderJob);
   await registerJob(boss, messageSendJob);
   await registerJob(boss, mailboxHealthcheckJob);
 
   // Idempotent: pg-boss upserts the schedule by queue name, so a redeploy
   // replaces it rather than accumulating duplicates.
   await boss.schedule(QUEUES.mailboxHealthcheck, HEALTHCHECK_CRON, {}, { tz: "UTC" });
+  // UTC rather than the workspace's zone: the tick itself is zone-agnostic, and
+  // every window decision inside it is evaluated in the lead's or the mailbox's
+  // timezone. A cron in local time would only add a second place to be wrong.
+  await boss.schedule(QUEUES.enrollmentTick, ENROLLMENT_TICK_CRON, {}, { tz: "UTC" });
 
   logger.info("worker started", {
     concurrency: env.WORKER_CONCURRENCY,
-    queues: [QUEUES.messageSend, QUEUES.mailboxHealthcheck],
+    queues: [
+      QUEUES.enrollmentTick,
+      QUEUES.messageRender,
+      QUEUES.messageSend,
+      QUEUES.mailboxHealthcheck,
+    ],
     nodeEnv: env.NODE_ENV,
   });
 

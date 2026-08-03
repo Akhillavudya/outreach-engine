@@ -52,6 +52,28 @@ function buildCommands(): Command[] {
     { id: "leads", label: "All leads", href: "/leads", group: "Go to" },
     { id: "import", label: "Import a CSV", href: "/leads/import", group: "Go to" },
     { id: "new", label: "Add a lead by hand", href: "/leads/new", group: "Go to" },
+    { id: "campaigns", label: "Campaigns", href: "/campaigns", group: "Go to" },
+    {
+      id: "campaign-new",
+      label: "New campaign",
+      hint: "Starts as a draft with four steps",
+      href: "/campaigns/new",
+      group: "Go to",
+    },
+    {
+      id: "drafts",
+      label: "Drafts",
+      hint: "AI drafts and held sequence steps",
+      href: "/drafts",
+      group: "Go to",
+    },
+    {
+      id: "tasks",
+      label: "Tasks",
+      hint: "LinkedIn and WhatsApp messages to send by hand",
+      href: "/tasks",
+      group: "Go to",
+    },
 
     ...LEAD_STAGES.map((stage) => ({
       id: `stage-${stage}`,

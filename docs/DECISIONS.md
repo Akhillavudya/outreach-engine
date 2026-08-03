@@ -569,3 +569,127 @@ between the suppression and the rest, the address is on the list — and §3.2
 checks that list immediately before every send, so the scheduled follow-up is
 refused regardless of the enrolment still looking active. The opposite order
 would leave a stopped enrolment beside a contactable address.
+
+---
+
+## D27 — `enrollment.nextRunAt` advances in the tick, not in `message.send`
+
+**`PLAN.md` §5 lists:** "advance `enrollment.nextRunAt`" among `message.send`'s
+responsibilities.
+
+**Built:** `enrollment.tick` derives the next due time by reading the previous
+step's `sentAt`. `send.ts` learns nothing about sequences beyond one guard that
+refuses a message with no subject or body.
+
+`deliver()` calls Gmail, then writes the message row, then the activity. A
+fourth non-atomic write *after* an irreversible external side effect means a
+crash at the wrong instant leaves a sent email beside an enrollment that never
+advances — a silently stalled sequence, which §10 names as "not done". Deriving
+the time instead of storing it is idempotent and self-healing: the tick
+recomputes the same answer every five minutes until it lands.
+
+It also costs nothing. The delay is `previousStep.sentAt + delay` (D28), and the
+tick already has to read the previous step's message to decide whether it is
+still in flight.
+
+Manual channels settle the argument. "Mark as sent" writes `sentAt` without
+going anywhere near `send.ts`, and the tick picks it up by the identical rule —
+so a LinkedIn step at index 1 schedules step 2 with no special case anywhere.
+
+The accepted cost: `nextRunAt` lags by up to one recheck interval (15 minutes)
+plus one tick (5 minutes), on delays measured in days.
+
+---
+
+## D28 — Step delays are relative to the previous step, and the UI says so
+
+**`PLAN.md`** specifies per-step delays and does not say what they are measured
+from.
+
+**Built:** `nextRunAt = anchor + delay`, where the anchor is the previous step's
+`sentAt` — or `enrolledAt` for step 0, which is the same rule if enrolment is
+read as "step −1's send". The defaults of 0/3/7/14 therefore land on days 0, 3,
+10 and 24.
+
+Relative is the only definition that survives reality. Absolute offsets from
+enrolment mean a step held two days for approval, or delayed by a closed sending
+window, silently compresses the gap to the next one — and a mailbox that was
+down for a week fires four emails in an afternoon when it comes back.
+
+The cost is that "3, 7, 14" no longer reads as the calendar. So the sequence
+editor prints the cumulative schedule above the steps — `day 0 · day 3 · day 10
+· day 24` — because the number the operator cares about is when the prospect
+hears from them, not the arithmetic.
+
+---
+
+## D29 — A manual-assist step can never be sent by the system
+
+**`PLAN.md` §3.1 says:** do not build a LinkedIn scraper or anything that logs
+into LinkedIn programmatically. LinkedIn and WhatsApp are manual-assist: the
+system writes the message, the operator sends it.
+
+**Built:** the guarantee is structural rather than a setting. `renderMessage`
+leaves any non-email channel as a `draft` and never calls `onReadyToSend`, so
+there is no path from a rendered LinkedIn step to `message.send`. `markManualSent`
+refuses the `email` channel from the other direction, so the manual "log it"
+button cannot be used to mark an email sent without passing suppression, the
+daily cap and the warm-up ramp.
+
+A flag would have been one careless UI toggle away from automated outreach on an
+account the whole business depends on. Two functions that each refuse the other's
+channel cannot be switched off by mistake.
+
+The visible consequence is that a manual step has to be *findable*. `/tasks`
+shows the rendered body, a copy button and a deep link — and when the lead has no
+LinkedIn URL or no international phone number, it shows the task anyway with the
+reason and a link to fix it. A hidden unactionable task is a touch that silently
+never happens.
+
+---
+
+## D30 — One approval queue, split by tab; manual steps are not in it
+
+**`PLAN.md` §8 Phase 6 asks for:** approval of sequence steps, and a way to work
+manual-assist channels.
+
+**Built:** `/drafts` gains All / AI drafts / Sequences tabs over a discriminated
+list, and manual steps go to `/tasks` instead.
+
+They share `/drafts` because they are the same job — read the words, then
+decide — and a second inbox is an inbox that gets forgotten. They divide at
+`/tasks` because the verbs genuinely differ: a held email step is "approve and
+send", which the system then does; a LinkedIn step is "copy, open, send it
+yourself, log it", which the system cannot do at all. Putting a message with no
+Send button into a queue whose primary action is Send would be a button that
+lies.
+
+Because that split is invisible until you go looking for a draft that is not
+there, both the `/drafts` empty state and the queue's footer say where manual
+steps went, and link to it.
+
+---
+
+## D31 — After dispatching a step, the tick parks rather than scheduling the next
+
+**The plan's own worked example** asserted `nextRunAt === T0+10d` on the same
+tick that sends step 2, while its engine spec said to park at `now + 15 min`.
+
+**Built:** the engine spec. `advanceEnrollment` increments `currentStep`, sets
+`nextRunAt` to `now + 15 minutes`, and lets the following tick compute the real
+due time from the step's `sentAt` once it exists.
+
+The two cannot both be true, because at the moment the tick creates a message it
+does not yet know when — or whether — it will be sent. The send may sit in the
+queue, land outside the sending window, be held for approval, or be skipped.
+Writing a due time then would be recording a guess as a fact.
+
+So `nextRunAt` is a recheck timer, not a promise, and everything downstream
+follows from that: a step in flight parks 15 minutes, one awaiting approval an
+hour, a stalled one gives up after 48 hours. `retryPlanFor` gained a `pause`
+outcome alongside `proceed`/`stop`/`revive` for the two cases where waiting
+longer cannot help — a low-confidence draft nobody has read, and a sending window
+that can never open — and pausing raises a task instead of retrying forever.
+
+The integration test asserts this shape directly: it sends step 2 at `T0+3d`,
+then checks `nextRunAt === T0+10d` on a later tick rather than the same one.

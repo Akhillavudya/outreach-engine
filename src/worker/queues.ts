@@ -14,6 +14,10 @@ import { z } from "zod";
  */
 
 export const QUEUES = {
+  /** §5 `enrollment.tick`, on a five-minute cron. Walks enrolments forward. */
+  enrollmentTick: "enrollment.tick",
+  /** §5 `message.render`. Personalises or merges one step, then routes it. */
+  messageRender: "message.render",
   /** §5 `message.send`. One message, all the way to Gmail or to a skip. */
   messageSend: "message.send",
   /** §5 `mailbox.healthcheck`, cron `0 * * * *`. */
@@ -48,6 +52,23 @@ export type MessageSendPayload = z.infer<typeof messageSendPayload>;
 export const mailboxHealthcheckPayload = z.object({}).loose();
 
 export type MailboxHealthcheckPayload = z.infer<typeof mailboxHealthcheckPayload>;
+
+/**
+ * `enrollment.tick` serves every workspace, like the healthcheck, so it too
+ * takes no arguments. Loose rather than strict: pg-boss's own cron payload is
+ * `{}` and a future scheduling option must not fail validation on old jobs.
+ */
+export const enrollmentTickPayload = z.object({}).loose();
+
+export type EnrollmentTickPayload = z.infer<typeof enrollmentTickPayload>;
+
+/** `message.render`'s payload — the same shape and the same reasoning as send. */
+export const messageRenderPayload = z.object({
+  workspaceId: z.uuid(),
+  messageId: z.uuid(),
+});
+
+export type MessageRenderPayload = z.infer<typeof messageRenderPayload>;
 
 /**
  * §5: "Retries: exponential backoff, 5 attempts, then dead-letter."

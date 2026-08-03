@@ -121,6 +121,20 @@ async function attemptSend(
     return finishSkipped(data, message, "no_email", "The lead no longer exists.");
   }
 
+  // `enrollment.tick` creates a `scheduled` row with no subject or body and
+  // leaves `message.render` to fill them in. If a send job somehow arrives
+  // first, `composeEmail` would happily send an empty email under the
+  // operator's name — so refuse here instead. Not retryable: the missing
+  // content is a bug in the pipeline, and five attempts would not conjure it.
+  if (!message.subject?.trim() || !message.bodyText?.trim()) {
+    return finishFailed(
+      data,
+      message,
+      "This message was never rendered — it has no subject or body. Re-render it before sending.",
+      false,
+    );
+  }
+
   const workspace = await getWorkspaceSendingContext(data.workspaceId);
   const campaign = await loadCampaign(data, message);
   const mailbox = await resolveSendingMailbox(data, campaign?.mailboxId ?? null);

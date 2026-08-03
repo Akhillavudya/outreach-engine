@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireSession } from "@/server/auth";
+import { leadEnrollments, type LeadEnrollment } from "@/server/db/queries/campaigns";
 import { scopedDb } from "@/server/db/scoped";
 
 import { recordActivity } from "./activity";
@@ -153,6 +154,8 @@ export async function enrolAction(
 export interface LeadDetailPayload {
   lead: LeadDetail;
   timeline: TimelineEntry[];
+  /** Which sequences this lead is in, and where each one has got to. */
+  enrollments: LeadEnrollment[];
 }
 
 /**
@@ -175,8 +178,11 @@ export async function getLeadDetailAction(
     // Null here means "not in this workspace" as well as "does not exist", and
     // the two are deliberately indistinguishable to the caller.
     if (!lead) return { ok: false, error: "That lead no longer exists." };
-    const timeline = await getLeadTimeline(data, parsed.data);
-    return { ok: true, data: { lead, timeline } };
+    const [timeline, enrollments] = await Promise.all([
+      getLeadTimeline(data, parsed.data),
+      leadEnrollments(session.workspaceId, parsed.data),
+    ]);
+    return { ok: true, data: { lead, timeline, enrollments } };
   } catch (error) {
     return failure(error);
   }

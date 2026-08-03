@@ -36,6 +36,13 @@
       "when": 1785754078729,
       "tag": "0004_fat_edwin_jarvis",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785787453993,
+      "tag": "0005_typical_spiral",
+      "breakpoints": true
     }
   ]
 }

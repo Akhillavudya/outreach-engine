@@ -4,7 +4,11 @@ import type { PgBoss } from "pg-boss";
 
 import { createBoss, ensureQueues } from "@/worker/boss";
 import { SEND_OPTIONS } from "@/worker/jobs/define";
-import { QUEUES, type MessageSendPayload } from "@/worker/queues";
+import {
+  QUEUES,
+  type MessageRenderPayload,
+  type MessageSendPayload,
+} from "@/worker/queues";
 
 /**
  * The application's side of the queue — how a Server Action hands work to the
@@ -70,6 +74,29 @@ export async function enqueueMessageSend(
   return boss.send(QUEUES.messageSend, payload, {
     ...SEND_OPTIONS,
     singletonKey: `message.send:${payload.messageId}`,
+    ...(options.startAfter ? { startAfter: options.startAfter } : {}),
+  });
+}
+
+/**
+ * Queues one message for rendering.
+ *
+ * The UI's "run this step now" button: the operator has just added the context
+ * a blocked draft was waiting for, and wants the message written without
+ * waiting up to five minutes for the next tick.
+ *
+ * Singleton-keyed on the message for the same reason as sending — and more
+ * sharply, because a duplicate render of an AI step is a duplicate LLM call.
+ */
+export async function enqueueMessageRender(
+  payload: MessageRenderPayload,
+  options: EnqueueOptions = {},
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.messageRender, payload, {
+    ...SEND_OPTIONS,
+    singletonKey: `message.render:${payload.messageId}`,
     ...(options.startAfter ? { startAfter: options.startAfter } : {}),
   });
 }

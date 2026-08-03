@@ -67,7 +67,7 @@ export async function getLeadTimeline(
 export interface GridContext {
   /** Owners the grid can filter by. Small by construction — §1 is one operator. */
   owners: { id: string; name: string | null; email: string }[];
-  /** Campaigns available to the bulk enrol action. Empty until Phase 6. */
+  /** Campaigns available to the bulk enrol action. Archived ones are excluded. */
   campaigns: { id: string; name: string; status: string }[];
 }
 

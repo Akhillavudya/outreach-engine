@@ -56,32 +56,62 @@ export interface SendCheckInput {
   autoSend: { allowed: boolean; reason: string } | null;
   /**
    * Campaign overrides for the window (§4: null inherits the mailbox's
-   * schedule). Phase 6 populates these; Phase 5 always passes `null`.
+   * schedule). Populated from Phase 6 onwards; a one-off send passes `null`.
    */
-  campaignWindow: {
-    sendingDays: readonly number[] | null;
-    windowStart: number | null;
-    windowEnd: number | null;
-  } | null;
+  campaignWindow: CampaignWindow | null;
   now: Date;
+}
+
+export interface CampaignWindow {
+  sendingDays: readonly number[] | null;
+  windowStart: number | null;
+  windowEnd: number | null;
+}
+
+export interface WindowInput {
+  mailbox: {
+    timezone: string;
+    sendingDays: readonly number[];
+    windowStart: number;
+    windowEnd: number;
+  } | null;
+  campaignWindow: CampaignWindow | null;
+  /** §3.3: the window runs on the lead's clock where it is known. */
+  leadTimezone: string | null;
 }
 
 /**
  * Builds the window actually in force, layering the campaign over the mailbox.
  *
- * Exported because the settings and campaign screens need to show the operator
- * the same resolved window the worker will use — a schedule that is displayed
- * differently from how it is enforced is worse than no display.
+ * Shared rather than reimplemented, and that sharing is load-bearing:
+ * `enrollment.tick` checks the window *before creating a message* (otherwise an
+ * out-of-hours tick turns every step into a permanent `outside_window` skip),
+ * and `message.send` checks it again immediately before the API call. If the
+ * two resolved the window differently — say, one honouring the lead's timezone
+ * and the other not — sequences would stall overnight in a way no test that
+ * runs at 11am would ever catch.
+ *
+ * Also exported for the settings and campaign screens, which must show the
+ * operator the same window the worker enforces.
  */
-export function effectiveWindow(input: SendCheckInput): SendingWindow | null {
+export function resolveSendingWindow(input: WindowInput): SendingWindow | null {
   if (!input.mailbox) return null;
 
   return {
-    timezone: resolveTimezone(input.lead.timezone, input.mailbox.timezone),
+    timezone: resolveTimezone(input.leadTimezone, input.mailbox.timezone),
     sendingDays: input.campaignWindow?.sendingDays ?? input.mailbox.sendingDays,
     windowStart: input.campaignWindow?.windowStart ?? input.mailbox.windowStart,
     windowEnd: input.campaignWindow?.windowEnd ?? input.mailbox.windowEnd,
   };
+}
+
+/** The window for a send that is already holding a full check input. */
+export function effectiveWindow(input: SendCheckInput): SendingWindow | null {
+  return resolveSendingWindow({
+    mailbox: input.mailbox,
+    campaignWindow: input.campaignWindow,
+    leadTimezone: input.lead.timezone,
+  });
 }
 
 /**

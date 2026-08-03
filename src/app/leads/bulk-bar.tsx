@@ -72,6 +72,8 @@ export function BulkBar({
   facets,
   context,
   onDone,
+  enrolOpen,
+  onEnrolOpenChange,
 }: {
   selectedIds: string[];
   /** True when the operator chose "select all N matching", not just the page. */
@@ -81,6 +83,9 @@ export function BulkBar({
   facets: LeadFacets;
   context: GridContext;
   onDone: () => void;
+  /** Controlled by the grid so `e` can open the campaign list from a row. */
+  enrolOpen: boolean;
+  onEnrolOpenChange: (open: boolean) => void;
 }): React.JSX.Element | null {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -210,7 +215,7 @@ export function BulkBar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <DropdownMenu>
+        <DropdownMenu open={enrolOpen} onOpenChange={onEnrolOpenChange}>
           <DropdownMenuTrigger
             render={
               <Button variant="outline" size="sm" disabled={pending}>
@@ -218,23 +223,47 @@ export function BulkBar({
               </Button>
             }
           />
-          <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuContent align="start" className="w-64">
             {context.campaigns.length === 0 ? (
-              <DropdownMenuNote className="max-w-56">
-                No campaigns yet. Sequences arrive in Phase 6 — until then there is
-                nothing to enrol into.
-              </DropdownMenuNote>
-            ) : (
-              <DropdownMenuGroup>
-                {context.campaigns.map((campaign) => (
-                  <DropdownMenuItem
-                    key={campaign.id}
-                    onClick={() => run(() => enrolAction(selection, campaign.id))}
-                  >
-                    {campaign.name}
+              <>
+                <DropdownMenuNote className="max-w-64">
+                  No campaigns yet. A campaign holds the sequence of steps these leads
+                  would receive.
+                </DropdownMenuNote>
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onClick={() => router.push("/campaigns/new")}>
+                    Create a campaign
                   </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
+                </DropdownMenuGroup>
+              </>
+            ) : (
+              <>
+                <DropdownMenuGroup>
+                  {context.campaigns.map((campaign) => (
+                    <DropdownMenuItem
+                      key={campaign.id}
+                      onClick={() => run(() => enrolAction(selection, campaign.id))}
+                    >
+                      <span className="flex-1 truncate">{campaign.name}</span>
+                      {/*
+                        The status is here because enrolling into a draft or
+                        paused campaign is allowed and silent: the leads join
+                        and simply wait. Without the word next to the name, an
+                        operator would enrol two hundred leads into a paused
+                        campaign and wonder why nothing sent.
+                      */}
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {campaign.status}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuNote className="max-w-64">
+                  Only an active campaign sends. Leads enrolled into a draft or paused one
+                  wait where they are until it is activated.
+                </DropdownMenuNote>
+              </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>

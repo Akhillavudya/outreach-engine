@@ -49,6 +49,18 @@ export const skipReason = pgEnum("skip_reason", [
   "no_email",
   "low_confidence",
   "mailbox_unhealthy",
+  /**
+   * §3.3 stop-on-reply cancels *pending* message rows, not just enrolments.
+   * Reusing `do_not_contact` would be a lie and a null `skipReason` is
+   * indistinguishable from a bug. Phase 9's step-level attribution depends on
+   * telling "cancelled because we won" apart from "cancelled because the
+   * mailbox was down".
+   */
+  "replied",
+  /** Written by `stopOnBounce` — its caller arrives in Phase 7. */
+  "bounced",
+  /** The operator pressed "Skip this step" in `/drafts`. */
+  "operator_skipped",
 ]);
 
 export const emailEventType = pgEnum("email_event_type", [

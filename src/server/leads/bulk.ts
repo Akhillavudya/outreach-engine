@@ -406,21 +406,28 @@ export async function bulkDelete(
 /**
  * Enrols a selection into a campaign.
  *
- * The campaign machinery is Phase 6; the `enrollments` table and its
- * `unique (campaignId, leadId)` are already in §4's schema, and that constraint
- * is what makes enrolling the same selection twice a no-op rather than a
- * double send later. What this does *not* do is schedule anything —
- * `nextRunAt` stays null until Phase 6's `enrollment.tick` owns it.
+ * `unique (campaignId, leadId)` is what makes enrolling the same selection
+ * twice a no-op rather than a double send later.
+ *
+ * `nextRunAt` is set to now, which is what makes the enrolment *live*: the next
+ * `enrollment.tick` picks it up, and step 0's delay of zero means the first
+ * touch goes out on that tick. The campaign's own status still gates it — a
+ * `draft` campaign accumulates enrolments and sends nothing until it is
+ * activated, because `dueEnrollments` filters campaign status in the join.
  *
  * Leads marked do-not-contact are refused here rather than at send time. §3.2
  * puts the authoritative check immediately before the API call, and this does
  * not replace it — it just stops the operator from building a queue that will
  * silently skip half its members.
+ *
+ * @param now Passed through so a caller with a fixed clock — the tests — sees
+ *   deterministic due times.
  */
 export async function bulkEnrol(
   data: ScopedDb,
   leadIds: readonly string[],
   campaignId: string,
+  now: Date = new Date(),
 ): Promise<BulkResult> {
   if (leadIds.length > BULK_ACTION_LIMIT) return tooMany(leadIds.length);
   if (leadIds.length === 0)
@@ -433,6 +440,17 @@ export async function bulkEnrol(
         changed: 0,
         skipped: leadIds.length,
         message: "That campaign no longer exists.",
+      };
+    }
+
+    // An archived campaign is one the operator has finished with. Enrolling
+    // into it would create rows that can never run, since `dueEnrollments`
+    // filters on campaign status — a queue that looks alive and is not.
+    if (campaign.status === "archived") {
+      return {
+        changed: 0,
+        skipped: leadIds.length,
+        message: `${campaign.name} is archived. Restore it before enrolling anyone.`,
       };
     }
 
@@ -460,7 +478,14 @@ export async function bulkEnrol(
     const additions = eligible.filter((row) => !already.has(row.id));
     for (const group of chunk(additions, WRITE_CHUNK)) {
       await tx.enrollments.insertMany(
-        group.map((row) => ({ campaignId, leadId: row.id })),
+        group.map((row) => ({
+          campaignId,
+          leadId: row.id,
+          enrolledAt: now,
+          // Due immediately. Step 0's delay is measured from `enrolledAt`, so
+          // the tick's first look at this row is also the first step's.
+          nextRunAt: now,
+        })),
         "enrollment.create",
       );
     }

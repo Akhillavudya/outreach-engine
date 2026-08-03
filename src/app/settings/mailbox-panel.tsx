@@ -3,10 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 
+import {
+  fromTimeValue,
+  TimeWindowFields,
+  toTimeValue,
+} from "@/components/time-window-fields";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -44,29 +48,6 @@ export interface MailboxView {
   warmupDaysRemaining: number;
   windowOpen: boolean;
   nextWindowOpening: string | null;
-}
-
-const DAYS = [
-  { value: 1, label: "Mon" },
-  { value: 2, label: "Tue" },
-  { value: 3, label: "Wed" },
-  { value: 4, label: "Thu" },
-  { value: 5, label: "Fri" },
-  { value: 6, label: "Sat" },
-  { value: 7, label: "Sun" },
-] as const;
-
-/** Minutes from midnight ⇄ the `<input type="time">` value. */
-function toTimeValue(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  return `${String(hours).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-}
-
-function fromTimeValue(value: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(value);
-  if (!match) return null;
-  const minutes = Number(match[1]) * 60 + Number(match[2]);
-  return Number.isFinite(minutes) ? minutes : null;
 }
 
 export function MailboxPanel({
@@ -275,10 +256,7 @@ function MailboxForm({
 }): React.JSX.Element {
   const router = useRouter();
   const capId = useId();
-  const startId = useId();
-  const endId = useId();
   const zoneId = useId();
-  const daysId = useId();
   const capHintId = `${capId}-hint`;
 
   const [dailyCap, setDailyCap] = useState(String(mailbox.dailyCap));
@@ -289,12 +267,6 @@ function MailboxForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
-
-  function toggleDay(value: number, checked: boolean): void {
-    setDays((current) =>
-      checked ? [...current, value].sort((a, b) => a - b) : current.filter((d) => d !== value),
-    );
-  }
 
   function submit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -332,68 +304,32 @@ function MailboxForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 border-t border-border pt-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={capId}>Daily cap</Label>
-          <Input
-            id={capId}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={200}
-            value={dailyCap}
-            onChange={(event) => setDailyCap(event.target.value)}
-            aria-describedby={capHintId}
-          />
-          <span id={capHintId} className="text-xs text-muted-foreground">
-            Sends per day. 50 is a sane ceiling for one Gmail account.
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={startId}>Window opens</Label>
-          <Input
-            id={startId}
-            type="time"
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-            required
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={endId}>Window closes</Label>
-          <Input
-            id={endId}
-            type="time"
-            value={end}
-            onChange={(event) => setEnd(event.target.value)}
-            required
-          />
-        </div>
+      <div className="flex flex-col gap-1.5 sm:max-w-56">
+        <Label htmlFor={capId}>Daily cap</Label>
+        <Input
+          id={capId}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={200}
+          value={dailyCap}
+          onChange={(event) => setDailyCap(event.target.value)}
+          aria-describedby={capHintId}
+        />
+        <span id={capHintId} className="text-xs text-muted-foreground">
+          Sends per day. 50 is a sane ceiling for one Gmail account.
+        </span>
       </div>
 
-      <fieldset className="flex flex-col gap-2" aria-describedby={daysId}>
-        <legend className="text-sm font-medium">Sending days</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {DAYS.map((day) => (
-            <label
-              key={day.value}
-              className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
-            >
-              <Checkbox
-                checked={days.includes(day.value)}
-                onCheckedChange={(checked) => toggleDay(day.value, checked === true)}
-              />
-              {day.label}
-            </label>
-          ))}
-        </div>
-        <span id={daysId} className="text-xs text-muted-foreground">
-          Weekdays only, unless you have a reason. A cold email arriving at 09:00 on a
-          Sunday reads as automated because it is.
-        </span>
-      </fieldset>
+      <TimeWindowFields
+        value={{ start, end, days }}
+        onChange={(next) => {
+          setStart(next.start);
+          setEnd(next.end);
+          setDays(next.days);
+        }}
+        hint="Weekdays only, unless you have a reason. A cold email arriving at 09:00 on a Sunday reads as automated because it is."
+      />
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={zoneId}>Mailbox time zone</Label>

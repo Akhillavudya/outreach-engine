@@ -59,7 +59,12 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
   // and a job cannot be dead-lettered into a queue that does not exist.
   await boss.createQueue(QUEUES.deadLetter);
 
-  for (const name of [QUEUES.messageSend, QUEUES.mailboxHealthcheck]) {
+  for (const name of [
+    QUEUES.enrollmentTick,
+    QUEUES.messageRender,
+    QUEUES.messageSend,
+    QUEUES.mailboxHealthcheck,
+  ]) {
     await boss.createQueue(name, { deadLetter: QUEUES.deadLetter });
   }
 }
