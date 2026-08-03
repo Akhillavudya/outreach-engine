@@ -87,7 +87,12 @@ export function* readCsvRows(options: ReadCsvOptions): Generator<CsvRow> {
 
     yield {
       line: record.line,
-      raw: mapRecord(record, options.mapping, `${options.filename}:${record.line}`),
+      raw: mapRecord(
+        record,
+        options.mapping,
+        `${options.filename}:${record.line}`,
+        parsed.headers,
+      ),
       issues: checkShape(record.cells, headerCount),
       cells: record.cells,
     };

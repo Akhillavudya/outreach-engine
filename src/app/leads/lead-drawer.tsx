@@ -24,6 +24,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { generateDraftAction } from "@/server/ai/actions";
 import {
   getLeadDetailAction,
   setLeadTagsAction,
@@ -111,6 +112,8 @@ function DrawerBody({
   const [payload, setPayload] = useState<LeadDetailPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const [drafting, startDrafting] = useTransition();
+  const [draftResult, setDraftResult] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -313,7 +316,44 @@ function DrawerBody({
             >
               {lead.doNotContact ? "Allow contact" : "Do not contact"}
             </Button>
+
+            {/* Phase 4. Disabled for a suppressed contact rather than hidden,
+                so the reason is visible rather than mysterious. */}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={drafting || lead.doNotContact}
+              title={
+                lead.doNotContact
+                  ? "This contact is marked do-not-contact."
+                  : undefined
+              }
+              onClick={() =>
+                startDrafting(async () => {
+                  setDraftResult(null);
+                  const result = await generateDraftAction({ leadId: lead.id });
+                  setDraftResult(
+                    !result.ok
+                      ? result.error
+                      : result.status === "generated"
+                        ? "Draft written — see Drafts."
+                        : `Not enough to go on. ${result.missingContext.join(" ")}`,
+                  );
+                })
+              }
+            >
+              {drafting ? "Drafting…" : "Draft email"}
+            </Button>
           </div>
+
+          {draftResult ? (
+            <p
+              aria-live="polite"
+              className="border-b border-border px-4 py-2 text-xs text-muted-foreground"
+            >
+              {draftResult}
+            </p>
+          ) : null}
 
           <div className="flex-1 overflow-y-auto">
             {lead.tags.length > 0 ? (

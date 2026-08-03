@@ -19,6 +19,7 @@ export const LEAD_FIELDS = [
   "fullName",
   "email",
   "title",
+  "headline",
   "phone",
   "linkedinUrl",
   "companyName",
@@ -26,11 +27,15 @@ export const LEAD_FIELDS = [
   "companyWebsite",
   "companyIndustry",
   "companySize",
+  "companyDescription",
+  "companyKeywords",
+  "companyFoundedYear",
   "city",
   "country",
   "timezone",
   "notes",
   "tags",
+  "rawContext",
   "ignore",
 ] as const;
 
@@ -56,6 +61,7 @@ export const LEAD_FIELD_LABELS: Record<LeadField, string> = {
   fullName: "Full name",
   email: "Email",
   title: "Job title",
+  headline: "Headline",
   phone: "Phone",
   linkedinUrl: "LinkedIn URL",
   companyName: "Company",
@@ -63,11 +69,15 @@ export const LEAD_FIELD_LABELS: Record<LeadField, string> = {
   companyWebsite: "Company website",
   companyIndustry: "Industry",
   companySize: "Company size",
+  companyDescription: "Company description",
+  companyKeywords: "Keywords / technologies",
+  companyFoundedYear: "Founded year",
   city: "City",
   country: "Country",
   timezone: "Timezone",
   notes: "Notes",
   tags: "Tags",
+  rawContext: "— Keep as context —",
   ignore: "— Don't import —",
 };
 
@@ -78,7 +88,10 @@ export const LEAD_FIELD_LABELS: Record<LeadField, string> = {
  * `"Company Name"`, `company_name` and `COMPANYNAME` all reduce to
  * `companyname` and need one entry.
  */
-const HEADER_ALIASES: Record<Exclude<LeadField, "ignore">, readonly string[]> = {
+const HEADER_ALIASES: Record<
+  Exclude<LeadField, "ignore" | "rawContext">,
+  readonly string[]
+> = {
   firstName: ["firstname", "first", "givenname", "forename", "fname", "vorname"],
   lastName: ["lastname", "last", "surname", "familyname", "lname", "nachname"],
   fullName: ["fullname", "name", "contactname", "personname", "leadname", "contact"],
@@ -92,7 +105,15 @@ const HEADER_ALIASES: Record<Exclude<LeadField, "ignore">, readonly string[]> = 
     "emailid",
     "epost",
   ],
-  title: ["title", "jobtitle", "position", "role", "designation", "headline", "jobrole"],
+  title: ["title", "jobtitle", "position", "role", "designation", "jobrole"],
+  /**
+   * `headline` used to be an alias of `title`, which put the wrong value in the
+   * field the email's opening line is built from: "VP Marketing" is a job,
+   * "helping DTC brands stop leaking revenue at checkout" is a person saying
+   * what they care about. Exports carry both columns, and only the second is a
+   * fact §6's gate can count — see `DECISIONS.md` D18.
+   */
+  headline: ["headline", "linkedinheadline", "personheadline", "profileheadline"],
   phone: [
     "phone",
     "phonenumber",
@@ -136,6 +157,35 @@ const HEADER_ALIASES: Record<Exclude<LeadField, "ignore">, readonly string[]> = 
     "numemployees",
     "employeerange",
   ],
+  /*
+   * Deliberately narrow. `notes` already claims the ambiguous spellings
+   * ("description", "about"), and both feed §6's brief as specific facts, so
+   * there is nothing to win by fighting it for them — only a regression to
+   * cause. These are the unambiguous company-level spellings, which is what an
+   * Apollo export actually emits.
+   */
+  companyDescription: [
+    "shortdescription",
+    "seodescription",
+    "companydescription",
+    "companyshortdescription",
+    "companyoverview",
+  ],
+  companyKeywords: [
+    "keywords",
+    "companykeywords",
+    "technologies",
+    "companytechnologies",
+    "techstack",
+    "technology",
+  ],
+  companyFoundedYear: [
+    "foundedyear",
+    "founded",
+    "yearfounded",
+    "companyfoundedyear",
+    "inceptionyear",
+  ],
   city: ["city", "town", "location", "locality", "personcity"],
   country: ["country", "countryname", "personcountry", "region"],
   timezone: ["timezone", "tz", "ianatimezone", "timezoneid"],
@@ -168,7 +218,7 @@ export function autoMapColumns(headers: readonly string[]): ColumnMapping {
     if (!key) return "ignore";
 
     for (const [field, aliases] of Object.entries(HEADER_ALIASES)) {
-      const typed = field as Exclude<LeadField, "ignore">;
+      const typed = field as Exclude<LeadField, "ignore" | "rawContext">;
       if (claimed.has(typed)) continue;
       if (!aliases.includes(key)) continue;
       claimed.add(typed);
@@ -230,15 +280,20 @@ function parseTags(value: string): string[] {
  * unexpected extra cell is left for the validator to report as a shape error.
  *
  * @param sourceDetail Provenance recorded on the lead, e.g. `"leads.csv:42"`.
+ * @param headers Header cells, used to name `rawContext` columns. Optional
+ *   because the field is opt-in; a column kept as context without a header name
+ *   falls back to its position, which is still better than dropping it.
  */
 export function mapRecord(
   record: CsvRecord,
   mapping: ColumnMapping,
   sourceDetail: string,
+  headers: readonly string[] = [],
 ): RawLead {
   const lead: RawLead = { sourceDetail };
   const company: NonNullable<RawLead["company"]> = {};
   const tags: string[] = [];
+  const context: Record<string, string> = {};
   let hasCompany = false;
 
   for (let i = 0; i < mapping.length; i += 1) {
@@ -265,6 +320,9 @@ export function mapRecord(
         break;
       case "title":
         lead.title = value;
+        break;
+      case "headline":
+        lead.headline = value;
         break;
       case "phone":
         lead.phone = value;
@@ -307,10 +365,33 @@ export function mapRecord(
         company.sizeBucket = value;
         hasCompany = true;
         break;
+      case "companyDescription":
+        company.description = value;
+        hasCompany = true;
+        break;
+      case "companyKeywords":
+        // Same separators as tags: exports delimit these lists identically.
+        company.keywords = parseTags(value);
+        hasCompany = true;
+        break;
+      case "companyFoundedYear":
+        // Left as the raw cell. This function decides what a cell *means*;
+        // deciding whether "n/a" is a year is the validator's job, and it has
+        // somewhere to report the answer.
+        company.foundedYear = value;
+        hasCompany = true;
+        break;
+      case "rawContext":
+        context[headers[i]?.trim() || `column ${i + 1}`] = value;
+        break;
     }
   }
 
   if (hasCompany) lead.company = company;
   if (tags.length > 0) lead.tags = tags;
+  // Lands on `companies.raw`, so it survives only alongside a company — which
+  // is right: this is context *about the business*, and there is nothing to
+  // attach it to otherwise.
+  if (Object.keys(context).length > 0) lead.raw = context;
   return lead;
 }

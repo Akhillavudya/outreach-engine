@@ -102,3 +102,81 @@ describe("mapRecord", () => {
     expect(lead.email).toBeUndefined();
   });
 });
+
+describe("the fields §6's confidence gate counts", () => {
+  it("gives Headline its own field instead of letting Title claim it", () => {
+    // Both columns appear in a wide Apollo export. Before this, "headline" was
+    // an alias of `title` and the two fought for one slot.
+    expect(autoMapColumns(["Email", "Title", "Headline"])).toEqual([
+      "email",
+      "title",
+      "headline",
+    ]);
+  });
+
+  it("maps the wide export's company fact columns", () => {
+    expect(
+      autoMapColumns(["Email", "Keywords", "Short Description", "Founded Year"]),
+    ).toEqual(["email", "companyKeywords", "companyDescription", "companyFoundedYear"]);
+  });
+
+  it("leaves Notes holding the ambiguous spellings it already claimed", () => {
+    // Both feed the brief as specific facts, so there is nothing to win by
+    // taking "Description" off `notes` — only a regression to cause.
+    expect(autoMapColumns(["Email", "Description"])).toEqual(["email", "notes"]);
+  });
+
+  it("splits keywords on the separators exports actually use", () => {
+    const lead = mapRecord(
+      { line: 2, cells: ["jane@acme.com", "shopify; klaviyo, headless"] },
+      ["email", "companyKeywords"],
+      "f:2",
+    );
+    expect(lead.company?.keywords).toEqual(["shopify", "klaviyo", "headless"]);
+  });
+
+  it("passes the founded year through as the raw cell for the validator to judge", () => {
+    const lead = mapRecord(
+      { line: 2, cells: ["jane@acme.com", "n/a"] },
+      ["email", "companyFoundedYear"],
+      "f:2",
+    );
+    expect(lead.company?.foundedYear).toBe("n/a");
+  });
+});
+
+describe("rawContext", () => {
+  it("is never auto-mapped — keeping a column is an explicit choice", () => {
+    expect(autoMapColumns(["Email", "Anything At All"])).toEqual(["email", "ignore"]);
+  });
+
+  it("keys kept columns by their header name", () => {
+    const lead = mapRecord(
+      { line: 2, cells: ["jane@acme.com", "Acme", "Series B, 40 staff"] },
+      ["email", "companyName", "rawContext"],
+      "f:2",
+      ["Email", "Company", "Funding Notes"],
+    );
+    expect(lead.raw).toEqual({ "Funding Notes": "Series B, 40 staff" });
+  });
+
+  it("falls back to the column position when the header is blank", () => {
+    const lead = mapRecord(
+      { line: 2, cells: ["jane@acme.com", "kept"] },
+      ["email", "rawContext"],
+      "f:2",
+      ["Email", "  "],
+    );
+    expect(lead.raw).toEqual({ "column 2": "kept" });
+  });
+
+  it("keeps nothing when no column was marked as context", () => {
+    const lead = mapRecord(
+      { line: 2, cells: ["jane@acme.com", "dropped"] },
+      ["email", "ignore"],
+      "f:2",
+      ["Email", "Internal Ref"],
+    );
+    expect(lead.raw).toBeUndefined();
+  });
+});

@@ -164,13 +164,21 @@ export async function resolveCompanies(
     if (key && !byKey.has(key)) byKey.set(key, company);
   }
 
+  // Existing rows are kept, not just their ids: a company the workspace already
+  // knows may be missing the facts §6's gate counts, because the earlier import
+  // that created it did not carry them. See `backfillCompanyFacts`.
+  const existing = new Map<string, CompanyRow>();
+
   const domains = [...byKey.keys()].filter((key) => !key.startsWith("name:"));
   for (const group of chunk(domains, LOOKUP_CHUNK)) {
     const rows = await data.companies.findMany({
       where: (t) => inArray(t.domain, group),
     });
-    for (const row of rows)
-      if (row.domain) resolved.set(row.domain.toLowerCase(), row.id);
+    for (const row of rows) {
+      if (!row.domain) continue;
+      resolved.set(row.domain.toLowerCase(), row.id);
+      existing.set(row.domain.toLowerCase(), row);
+    }
   }
 
   const names = [...byKey.entries()]
@@ -186,7 +194,10 @@ export async function resolveCompanies(
       // that happen to share a name.
       if (row.domain) continue;
       const key = `name:${row.name.toLowerCase()}`;
-      if (!resolved.has(key)) resolved.set(key, row.id);
+      if (!resolved.has(key)) {
+        resolved.set(key, row.id);
+        existing.set(key, row);
+      }
     }
   }
 
@@ -201,6 +212,9 @@ export async function resolveCompanies(
         sizeBucket: company.sizeBucket,
         city: company.city,
         country: company.country,
+        description: company.description,
+        keywords: company.keywords.length > 0 ? company.keywords : null,
+        foundedYear: company.foundedYear,
         raw: company.raw ?? null,
       });
       resolved.set(key, created.id);
@@ -217,7 +231,58 @@ export async function resolveCompanies(
     }
   }
 
+  await backfillCompanyFacts(data, byKey, existing);
+
   return resolved;
+}
+
+type CompanyRow = Awaited<ReturnType<ScopedDb["companies"]["findMany"]>>[number];
+
+/**
+ * Fills blank fact columns on companies the workspace already had.
+ *
+ * Without this, the operator's first wide export is wasted on every company a
+ * narrower import already created: `resolveCompanies` would find the existing
+ * row, return its id, and silently discard the description and keywords that
+ * arrived with it — so those leads would tier low forever for want of data that
+ * was in the file.
+ *
+ * **Blank columns only.** A value already on the row was either imported from a
+ * source the operator chose or typed by them, and a later CSV is not evidence
+ * that it is wrong. Overwriting would make re-importing an old file a
+ * destructive act, which is not what anyone expects an import to be.
+ */
+async function backfillCompanyFacts(
+  data: ScopedDb,
+  byKey: ReadonlyMap<string, NormalisedCompany>,
+  existing: ReadonlyMap<string, CompanyRow>,
+): Promise<void> {
+  for (const [key, company] of byKey) {
+    const row = existing.get(key);
+    if (!row) continue;
+
+    const patch: {
+      description?: string;
+      keywords?: string[];
+      foundedYear?: number;
+    } = {};
+
+    if (row.description === null && company.description !== null) {
+      patch.description = company.description;
+    }
+    if (
+      (row.keywords === null || row.keywords.length === 0) &&
+      company.keywords.length > 0
+    ) {
+      patch.keywords = company.keywords;
+    }
+    if (row.foundedYear === null && company.foundedYear !== null) {
+      patch.foundedYear = company.foundedYear;
+    }
+
+    if (Object.keys(patch).length === 0) continue;
+    await data.companies.update(row.id, patch, "company.enrich");
+  }
 }
 
 /** The key {@link resolveCompanies} indexes a company by. */

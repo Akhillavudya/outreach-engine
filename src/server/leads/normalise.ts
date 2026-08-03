@@ -228,6 +228,31 @@ export function normaliseTimezone(value: string | null | undefined): string | nu
 }
 
 /**
+ * A four-digit founding year, or `null`.
+ *
+ * Exports put all sorts of things in this column — `1998.0` from a spreadsheet
+ * that decided it was a float, `"n/a"`, a full date, an empty string. Only a
+ * plausible year survives, because §6's brief states this as fact to a stranger
+ * ("you've been at this since 1998") and being wrong there is worse than being
+ * silent.
+ *
+ * The upper bound is next year, not this one: companies announce themselves
+ * slightly ahead of incorporating, and a dataset built in December carries a
+ * few. Anything further out is a typo or a different number entirely.
+ */
+export function normaliseFoundedYear(value: string | null | undefined): number | null {
+  const text = normaliseText(value);
+  if (!text) return null;
+
+  const match = /^(\d{4})(?:\.0+)?$/.exec(text);
+  if (!match?.[1]) return null;
+
+  const year = Number(match[1]);
+  if (year < 1600 || year > new Date().getFullYear() + 1) return null;
+  return year;
+}
+
+/**
  * §4's soft dedupe key: `(companyDomain, lower(firstName || lastName))`.
  *
  * Surfaced in the import preview as "possible duplicate" rather than enforced,

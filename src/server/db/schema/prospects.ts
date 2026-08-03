@@ -87,6 +87,20 @@ export const companies = pgTable(
     sizeBucket: text(),
     city: text(),
     country: text(),
+    /**
+     * The three columns below exist for Phase 4's confidence gate — see
+     * `DECISIONS.md` D18. §6 blocks auto-send when the research brief holds
+     * "fewer than two concrete facts about this specific business", and
+     * `industry` and `sizeBucket` are not that: they are present on every row
+     * of any provider export, so a gate keyed on them passes everything.
+     *
+     * These are. A technology the company actually uses, a sentence describing
+     * what it actually does, and the year it was actually founded are facts a
+     * mail merge cannot produce.
+     */
+    description: text(),
+    keywords: text().array(),
+    foundedYear: integer(),
     source: leadSource(),
     enrichedAt: timestamp({ withTimezone: true }),
     /** Untouched provider response, kept so an enrichment can be re-parsed later. */
@@ -110,6 +124,15 @@ export const leads = pgTable(
     firstName: text(),
     lastName: text(),
     title: text(),
+    /**
+     * The prospect's own one-line self-description, where an export carries one.
+     *
+     * Distinct from `title` on purpose: "VP Marketing" is a job, "helping DTC
+     * brands stop leaking revenue at checkout" is a person telling you what
+     * they care about. The first is generic, the second is a specific fact the
+     * §6 gate counts — see `DECISIONS.md` D18.
+     */
+    headline: text(),
     email: citext(),
     emailStatus: emailStatus().notNull().default("unverified"),
     emailVerifiedAt: timestamp({ withTimezone: true }),

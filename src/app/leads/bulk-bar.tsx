@@ -34,6 +34,7 @@ import {
   suppressAction,
   type Selection,
 } from "@/server/leads/grid-actions";
+import { generateDraftsAction } from "@/server/ai/actions";
 import type { LeadFacets, GridContext } from "@/server/leads/query";
 import { toSavedViewQuery, type LeadQuery, type LeadStage } from "@/server/leads/filters";
 
@@ -237,6 +238,45 @@ export function BulkBar({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {/*
+          Phase 4. Only for an explicit id selection: "all matching" could be
+          ten thousand leads, and each one is a real model call against a
+          rate-limited free tier. The operator selects who they mean.
+        */}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending || allMatching || selectedIds.length > 200}
+          title={
+            allMatching
+              ? "Select specific leads to draft — “all matching” could be thousands of model calls."
+              : selectedIds.length > 200
+                ? "Draft at most 200 at a time."
+                : undefined
+          }
+          onClick={() =>
+            run(async () => {
+              const outcome = await generateDraftsAction({ leadIds: selectedIds });
+              if (!outcome.ok) return outcome;
+              const { generated, blocked, failed } = outcome.summary;
+              return {
+                ok: true,
+                data: {
+                  message: [
+                    `${generated} drafted`,
+                    blocked > 0 ? `${blocked} need context first` : null,
+                    failed > 0 ? `${failed} failed` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
+                },
+              };
+            })
+          }
+        >
+          Draft
+        </Button>
 
         <div className="ml-auto flex items-center gap-2">
           <Button

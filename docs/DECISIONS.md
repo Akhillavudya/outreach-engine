@@ -285,6 +285,158 @@ whenever the report has anything in it, which is the condition that matters.
 
 ---
 
+## D17 — `savedViews` is a table, not `localStorage`
+
+**`PLAN.md` §4 does not list it.** §8 Phase 3 asks for "saved views", and this
+is where they live.
+
+`src/server/db/schema/prospects.ts` has cited this entry since Phase 3; the
+entry itself was never written. Recording it now rather than deleting the
+reference, because the reasoning is still the reasoning.
+
+Views could have lived in `localStorage`. They do not, for two reasons: the
+command palette resolves them on the server, where browser storage does not
+exist, and a view that only exists in one browser is lost on a new machine —
+which makes it a bookmark rather than a feature.
+
+`query` holds filter and sort state only. The page number is deliberately
+excluded: "everyone who replied" means the same thing on page four, and a view
+that reopens on page four of a result set that has since shrunk is a view that
+opens empty.
+
+---
+
+## D18 — Four typed columns for the facts the confidence gate counts
+
+**`PLAN.md` §4's column list does not have them.** Migration `0004` adds
+`companies.description`, `companies.keywords`, `companies.foundedYear`, and
+`leads.headline`.
+
+§6 blocks auto-send when the research brief holds "fewer than two concrete facts
+about this **specific business**", because "generic personalisation is worse than
+no personalisation — it reads as a mail merge and burns the prospect."
+
+The gate cannot be built on §4's existing columns. Job title, company name,
+industry and headcount are present on *every row* of any provider export, so a
+gate counting those passes every lead and gates nothing — while producing exactly
+the output §6 exists to prevent. "As Head of Ops at Northwind Logistics, a
+30-person freight company…" is a sentence that can be sent to five hundred people
+with a find-and-replace.
+
+So the operator pulls the wider Apollo export, and these four columns hold what
+it carries that a mail merge cannot fake. `src/server/ai/brief.ts` tiers facts
+into `generic` and `specific` on exactly this line, and high confidence requires
+at least one `specific`.
+
+**Typed columns rather than jsonb.** The alternative was to sweep unmapped
+columns into `companies.raw` and have the brief probe it by key name. That was
+rejected for the reason the gate exists: a check keyed on an unvalidated shape,
+whose key names vary between exports and would silently stop matching if Apollo
+renamed a column, is a gate that fails open. These four are columns the compiler
+knows about.
+
+### `rawContext` is an explicit choice, not a sweep
+
+The wider export carries more than four useful columns, so `mapRecord` gained a
+fifth new option — **"Keep as context"** — which stores a column into
+`companies.raw` under its header name.
+
+It is a deliberate mapping choice rather than an automatic sweep of everything
+set to "Don't import". Sweeping would store data the operator explicitly said not
+to store, and would put a second, unindexed copy of personal data outside the
+reach of §3.2's purge — the same argument D11 makes about `rawCsv`. `ignore`
+keeps meaning ignore.
+
+### One behaviour change
+
+`headline` was an alias of `title` in `HEADER_ALIASES`. A wide export carries
+both columns, and the two were fighting for one slot. "VP Marketing" is a job;
+"helping DTC brands stop leaking revenue at checkout" is a person telling you
+what they care about — and only the second is a fact the gate counts.
+
+### Existing companies are backfilled
+
+`resolveCompanies` now fills blank fact columns on companies the workspace
+already had (`backfillCompanyFacts`). Without it, the operator's first wide
+export would be wasted on every company an earlier narrow import created: the
+row would be found, its id returned, and the description discarded.
+
+**Blank columns only.** A value already on the row was imported from a source
+the operator chose or typed by them, and a later CSV is not evidence that it is
+wrong. Overwriting would make re-importing an old file a destructive act.
+
+---
+
+## D19 — The generation schema is a superset, and "one active version" is enforced in the service layer
+
+Two smaller decisions about Phase 4's contracts.
+
+**The output schema.** The operator's prompt specification asks the model for
+`{subject, body, confidence, reason_if_low}`. §6 specifies
+`{subject, body, personalisationHook, confidence, missingContext[]}`.
+`src/server/ai/output.ts` accepts both and stores the union: `reason_if_low` is
+folded into `missingContext`, because the review queue needs a *list* to show
+beside the notes box rather than a sentence, and `personalisationHook` is what
+makes §10's "review 200 messages in under 40 minutes" possible — twelve seconds
+per draft only works if the list says why the email is personal without the
+operator opening it.
+
+**One active version per name.** `aiPrompts` carries the comment "enforced in
+the service layer", and `src/server/ai/prompts.ts` is that layer. Postgres could
+do it with a partial unique index on `(workspaceId, name) where active` — which
+would be the better home — except that `promoteVersion` has to *move* the flag,
+and a non-deferrable partial unique index rejects the intermediate state where
+two rows are briefly active inside the transaction. Making it deferrable is the
+right fix if this ever needs a second enforcement layer; it was not worth the
+migration for a table one person writes to from one screen.
+
+---
+
+## D20 — Confidence is computed in code; the model can only downgrade
+
+`resolveConfidence(gate, modelReported)` returns `high` only when **both** say
+`high`.
+
+The model may downgrade itself — it has read the actual brief text and can see
+that the one specific fact present is unusable ("Keywords: n/a, none"), which
+the gate cannot. It may never upgrade.
+
+This is the whole point of having a gate. A model instructed to "return high
+confidence when you have two facts" will count "is a company" as one, and a gate
+the generated text can talk its way past is not a gate — it is a suggestion. The
+computed tier is stored on the generation as `gateTier`, and the resolved value
+as `resolvedConfidence`, which is what `autoSendDecision` reads.
+
+**The gate also decides whether the model is called at all.** A closed gate
+returns `blocked` without a request, because generating would spend tokens to
+produce a mail merge and then show the operator a plausible-looking email they
+are not allowed to send. The playground passes `force` to override this, since
+comparing two prompt versions on a thin lead is a legitimate experiment.
+
+---
+
+## D21 — The LLM providers are HTTP clients, not SDKs
+
+`PLAN.md` §2 names the Anthropic SDK. `src/server/clients/llm/` uses
+`createHttpClient` for all three providers instead.
+
+§0 rule 6: "Anything that touches the network goes through a typed client with
+timeout, retry policy, and error mapping. No bare `fetch` in application code" —
+and an ESLint rule enforces it by banning `fetch` outside
+`src/server/clients/**`.
+
+An SDK satisfies neither half. It brings its own retry behaviour, which this
+codebase cannot see, tune, or test with an injected clock; and it moves the
+actual request out of the one directory where network calls are meant to be
+reviewable. The request bodies here are four fields each — the dependency would
+not be earning its place.
+
+The concrete gain: every provider is testable by injecting an `HttpClient`, so
+`gemini.test.ts` covers response mapping, token accounting, truncation and
+safety blocks with no API key and no network.
+
+---
+
 ## D14 — Verification never returns `catch_all`
 
 `emailStatus` carries `catch_all` per §4, and the DNS verifier

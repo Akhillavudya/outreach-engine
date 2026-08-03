@@ -19,7 +19,12 @@ import "./load-env";
 import { eq, sql } from "drizzle-orm";
 
 import { db } from "../src/server/db";
-import { tags, users, workspaces } from "../src/server/db/schema";
+import { aiPrompts, tags, users, workspaces } from "../src/server/db/schema";
+import {
+  OUTREACH_SYSTEM_PROMPT,
+  OUTREACH_USER_TEMPLATE,
+  OUTREACH_VARIABLES,
+} from "./seed-prompt";
 
 const WORKSPACE_SLUG = "dev";
 
@@ -95,11 +100,33 @@ async function main(): Promise<void> {
       .onConflictDoNothing()
       .returning({ name: tags.name });
 
+    // Phase 4: v1 of the personalisation prompt. `personalise.ts` loads the
+    // active version from this table and has no fallback, so without this row
+    // there is nothing to generate with.
+    //
+    // onConflictDoNothing against (workspaceId, name, version): re-running the
+    // seed must not overwrite a v1 the operator has since edited, and must not
+    // demote a v2 they promoted in the playground.
+    const insertedPrompts = await tx
+      .insert(aiPrompts)
+      .values({
+        workspaceId: workspace.id,
+        name: "outreach.first_touch",
+        version: 1,
+        systemPrompt: OUTREACH_SYSTEM_PROMPT,
+        userTemplate: OUTREACH_USER_TEMPLATE,
+        variables: OUTREACH_VARIABLES,
+        active: true,
+      })
+      .onConflictDoNothing()
+      .returning({ id: aiPrompts.id });
+
     return {
       workspaceId: workspace.id,
       workspaceExisted: Boolean(existing[0]),
       ownerCreated,
       tagsCreated: insertedTags.length,
+      promptCreated: insertedPrompts.length > 0,
     };
   });
 
@@ -109,6 +136,7 @@ async function main(): Promise<void> {
         `${summary.workspaceExisted ? "already existed" : "created"}`,
       `seed-dev: owner ${OWNER_EMAIL} ${summary.ownerCreated ? "created" : "already existed"}`,
       `seed-dev: ${summary.tagsCreated} of ${STARTER_TAGS.length} tags created`,
+      `seed-dev: outreach.first_touch v1 ${summary.promptCreated ? "created and activated" : "already existed"}`,
       "seed-dev: no leads seeded, by design — import your own.",
     ].join("\n"),
   );

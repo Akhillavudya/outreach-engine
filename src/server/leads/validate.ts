@@ -2,6 +2,7 @@ import {
   emailDomain,
   normaliseDomain,
   normaliseEmail,
+  normaliseFoundedYear,
   normaliseLinkedInUrl,
   normalisePhone,
   normaliseText,
@@ -42,6 +43,7 @@ export interface RowIssue {
     | "invalid_phone"
     | "invalid_timezone"
     | "invalid_domain"
+    | "invalid_founded_year"
     | "too_few_columns"
     | "too_many_columns";
   /** The lead field, or the CSV column, the issue is about. */
@@ -58,6 +60,9 @@ export interface NormalisedCompany {
   sizeBucket: string | null;
   city: string | null;
   country: string | null;
+  description: string | null;
+  keywords: string[];
+  foundedYear: number | null;
   raw: unknown;
 }
 
@@ -65,6 +70,7 @@ export interface NormalisedLead {
   firstName: string | null;
   lastName: string | null;
   title: string | null;
+  headline: string | null;
   email: string | null;
   phone: string | null;
   linkedinUrl: string | null;
@@ -223,6 +229,24 @@ export function normaliseRawLead(
     }
   }
 
+  // A founding year is only useful to §6's brief if it is actually a year.
+  // Warn-and-drop rather than reject: the prospect is still worth contacting,
+  // they just contribute one fewer specific fact.
+  let foundedYear: number | null = null;
+  const rawFoundedYear = normaliseText(rawCompany?.foundedYear);
+  if (rawFoundedYear) {
+    foundedYear = normaliseFoundedYear(rawFoundedYear);
+    if (foundedYear === null) {
+      issues.push(
+        warning(
+          "invalid_founded_year",
+          "companyFoundedYear",
+          `“${rawFoundedYear}” is not a four-digit year and was left blank.`,
+        ),
+      );
+    }
+  }
+
   let timezone: string | null = null;
   const rawTimezone = normaliseText(raw.timezone);
   if (rawTimezone) {
@@ -270,6 +294,15 @@ export function normaliseRawLead(
           sizeBucket: normaliseText(rawCompany?.sizeBucket),
           city: normaliseText(rawCompany?.city),
           country: normaliseText(rawCompany?.country),
+          description: normaliseText(rawCompany?.description),
+          keywords: [
+            ...new Set(
+              (rawCompany?.keywords ?? [])
+                .map((keyword) => normaliseText(keyword))
+                .filter(isString),
+            ),
+          ],
+          foundedYear,
           raw: raw.raw ?? null,
         }
       : null;
@@ -282,6 +315,7 @@ export function normaliseRawLead(
     firstName,
     lastName,
     title: normaliseText(raw.title),
+    headline: normaliseText(raw.headline),
     email,
     phone,
     linkedinUrl,

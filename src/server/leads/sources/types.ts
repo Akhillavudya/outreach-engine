@@ -40,6 +40,16 @@ export interface RawCompany {
   sizeBucket?: string | null;
   city?: string | null;
   country?: string | null;
+  /**
+   * The three below carry §6's "concrete facts about this specific business".
+   * `industry` and `sizeBucket` above do not — every export has them for every
+   * row, so a personalisation built on them is a mail merge. See
+   * `DECISIONS.md` D18.
+   */
+  description?: string | null;
+  keywords?: readonly string[] | null;
+  /** The raw cell. `normaliseRawLead` decides whether it is a year. */
+  foundedYear?: string | null;
 }
 
 /**
@@ -56,6 +66,8 @@ export interface RawLead {
   /** Used only when `firstName`/`lastName` are absent; split on the way in. */
   fullName?: string | null;
   title?: string | null;
+  /** The prospect's own one-line self-description, where the export has one. */
+  headline?: string | null;
   email?: string | null;
   phone?: string | null;
   /** §3.1: stored, never fetched. */

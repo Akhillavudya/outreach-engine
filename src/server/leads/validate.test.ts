@@ -130,6 +130,43 @@ describe("normaliseRawLead", () => {
     expect(result.ok && result.lead.tags).toEqual(["a", "b"]);
   });
 
+  it("carries the fact fields through to the normalised company", () => {
+    const result = normaliseRawLead({
+      email: "j@acme.com",
+      headline: "helping DTC brands stop leaking revenue at checkout",
+      company: {
+        name: "Acme",
+        domain: "acme.com",
+        description: "Headless commerce for mid-market retail.",
+        keywords: ["shopify", " shopify ", "", "klaviyo"],
+        foundedYear: "2011",
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.lead.headline).toBe(
+      "helping DTC brands stop leaking revenue at checkout",
+    );
+    expect(result.lead.company?.description).toBe(
+      "Headless commerce for mid-market retail.",
+    );
+    expect(result.lead.company?.keywords).toEqual(["shopify", "klaviyo"]);
+    expect(result.lead.company?.foundedYear).toBe(2011);
+  });
+
+  it("warns and drops an unusable founded year rather than rejecting the prospect", () => {
+    const result = normaliseRawLead({
+      email: "j@acme.com",
+      company: { name: "Acme", foundedYear: "n/a" },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.lead.company?.foundedYear).toBeNull();
+    expect(result.warnings.map((issue) => issue.code)).toContain("invalid_founded_year");
+  });
+
   it("reports every reason a row failed, not just the first", () => {
     const result = normaliseRawLead({
       email: "bad@@",

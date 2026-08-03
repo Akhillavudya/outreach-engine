@@ -228,6 +228,7 @@ export async function ingestBatch(
       firstName: lead.firstName,
       lastName: lead.lastName,
       title: lead.title,
+      headline: lead.headline,
       email: lead.email,
       emailStatus: verification?.status ?? "unverified",
       emailVerifiedAt: verification ? verification.checkedAt : null,

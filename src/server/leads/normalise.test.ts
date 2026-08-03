@@ -5,6 +5,7 @@ import {
   isRoleAddress,
   normaliseDomain,
   normaliseEmail,
+  normaliseFoundedYear,
   normaliseLinkedInUrl,
   normalisePhone,
   normaliseTimezone,
@@ -157,5 +158,38 @@ describe("softDedupeKey", () => {
     expect(
       softDedupeKey({ companyDomain: "example.com", firstName: "J", lastName: null }),
     ).toBeNull();
+  });
+});
+
+describe("normaliseFoundedYear", () => {
+  it("accepts a four-digit year", () => {
+    expect(normaliseFoundedYear("1998")).toBe(1998);
+  });
+
+  it("accepts the float a spreadsheet made of it", () => {
+    expect(normaliseFoundedYear("1998.0")).toBe(1998);
+  });
+
+  it("rejects text", () => {
+    expect(normaliseFoundedYear("n/a")).toBeNull();
+    expect(normaliseFoundedYear("founded 1998")).toBeNull();
+  });
+
+  it("rejects a full date, which is not the same claim", () => {
+    expect(normaliseFoundedYear("1998-04-02")).toBeNull();
+  });
+
+  it("rejects years that cannot be a founding date", () => {
+    expect(normaliseFoundedYear("1200")).toBeNull();
+    expect(normaliseFoundedYear(String(new Date().getFullYear() + 5))).toBeNull();
+  });
+
+  it("allows next year — companies announce slightly ahead of incorporating", () => {
+    expect(normaliseFoundedYear(String(new Date().getFullYear() + 1))).not.toBeNull();
+  });
+
+  it("treats blank as absent", () => {
+    expect(normaliseFoundedYear("")).toBeNull();
+    expect(normaliseFoundedYear(null)).toBeNull();
   });
 });
