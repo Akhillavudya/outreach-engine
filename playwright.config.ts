@@ -1,11 +1,20 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Also loads `.env.local` into this process — see the note at the top of that
+// file. Next loads it for the server it starts; nothing loads it for the suite.
+import { CALCOM_E2E_SECRET } from "./tests/e2e/fixtures/critical-path";
+
 const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 
 /**
- * Phase 10 grows this into the full critical path (import → enrol → send →
- * reply → meeting). For now it guards the shell: the app boots, renders, and
- * the health endpoint answers.
+ * Two layers, and the second is the one Phase 10 added.
+ *
+ * `smoke`, `auth`, `leads*` and `analytics` guard the shell and the console —
+ * that pages render, that the grid works from the keyboard, that a route does
+ * not throw. `critical-path.spec.ts` walks `PLAN.md` §2's whole path in one
+ * test: import → enrol → send → reply → meeting. The parts with no user
+ * interface run through `tests/e2e/fixtures/job-runner.ts`, which executes the
+ * worker's own handlers against a faked Gmail.
  */
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -28,5 +37,8 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // The Cal.com receiver refuses to accept an unsigned booking, so the
+    // meeting step needs the server and the suite to agree on one secret.
+    env: { CALCOM_WEBHOOK_SECRET: CALCOM_E2E_SECRET },
   },
 });

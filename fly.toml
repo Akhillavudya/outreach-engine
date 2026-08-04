@@ -1,0 +1,53 @@
+# The worker on Fly.io — `PLAN.md` §2: "Worker on Railway or Fly.io as a
+# separate always-on service. Both read the same DATABASE_URL."
+#
+# Change `app` to your own name before the first deploy; everything else is
+# sized for one operator. See `docs/DEPLOY.md` for the walkthrough.
+
+app = "outreach-worker"
+primary_region = "bom"          # Mumbai — nearest to the operator (§1)
+
+[build]
+  dockerfile = "Dockerfile.worker"
+
+[env]
+  NODE_ENV = "production"
+  WORKER_CONCURRENCY = "5"
+  LOG_LEVEL = "info"
+
+# No [http_service] and no [[services]] block, deliberately.
+#
+# The worker listens on nothing. It polls Postgres for jobs and makes outbound
+# calls to Google. Giving it a public address would be a port open to the
+# internet on a process holding decrypted OAuth tokens, in exchange for nothing.
+#
+# The consequence is that Fly cannot health-check it over HTTP, which is why the
+# checks below are process-level. `/api/health` on the *app* reports the queue's
+# state (`src/app/api/health/route.ts`), and that is the operator-facing signal.
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  # Exactly one. pg-boss would happily coordinate several, but §3.3's daily cap
+  # and warm-up ramp are enforced by an atomic counter row per mailbox — correct
+  # under concurrency (D22), yet a second machine buys nothing at 500 sends a
+  # day and doubles the free-tier cost.
+  processes = ["app"]
+
+[processes]
+  app = "npx tsx --conditions=react-server scripts/worker.ts"
+
+# Never scale to zero. Everything this process exists to do is scheduled:
+# `enrollment.tick` every 5 minutes, `mailbox.sync` every 2. A worker that
+# sleeps is a follow-up that never goes out and a reply nobody sees — which
+# §10 names explicitly as "not done".
+[[restart]]
+  policy = "always"
+
+# Fly sends SIGINT, then SIGTERM. `installShutdownHandlers` in
+# src/worker/index.ts catches both and calls `boss.stop({ graceful: true })`,
+# which needs long enough for an in-flight `message.send` to finish. 30s is the
+# timeout that function itself uses; the extra 10s is for the process to exit
+# after it returns.
+kill_signal = "SIGINT"
+kill_timeout = "40s"

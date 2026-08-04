@@ -50,6 +50,47 @@ describe("buildHealthReport", () => {
     expect(report.components.database.detail).toContain("ECONNREFUSED");
   });
 
+  /**
+   * Phase 10. The route turns `error` into a 503, which tells a platform to
+   * take the instance out of service — so only a fault that *replacing the
+   * instance would fix* may produce one.
+   */
+  describe("what may fail the probe", () => {
+    it("degrades rather than errors when only the queue is down", async () => {
+      const report = await buildHealthReport({
+        ...ok,
+        pingQueue: async () => ({ status: "down", detail: "pg-boss is not installed" }),
+      });
+
+      // The exact state of a correct, brand new deployment whose worker has not
+      // started yet. Reporting `error` here would keep it from ever getting
+      // traffic, over a fault that is not in the app at all.
+      expect(report.status).toBe("degraded");
+      expect(report.components.queue.status).toBe("down");
+    });
+
+    it("degrades rather than errors when no mailbox is reachable", async () => {
+      const report = await buildHealthReport({
+        ...ok,
+        pingMailboxes: async () => ({ status: "down", detail: "grant revoked" }),
+      });
+
+      expect(report.status).toBe("degraded");
+    });
+
+    it("errors only when the database is down", async () => {
+      const report = await buildHealthReport({
+        ...ok,
+        pingDatabase: async () => {
+          throw new Error("ECONNREFUSED");
+        },
+        pingQueue: async () => ({ status: "up" }),
+      });
+
+      expect(report.status).toBe("error");
+    });
+  });
+
   it("times out a hanging probe rather than blocking the endpoint", async () => {
     const report = await buildHealthReport({
       ...ok,

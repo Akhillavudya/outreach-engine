@@ -529,6 +529,24 @@ two public endpoints and nothing that spends money or sends mail. Memory is
 bounded by an LRU cap that prefers to evict keys *below* their limit, so a flood
 of throwaway keys cannot buy an attacker a reset.
 
+**Phase 10 widened the scope.** §8 Phase 10 asks for "rate limiting on all public
+endpoints", so `src/middleware.ts` now applies the same limiter to everything
+under `/api/` that has no session — 20/min on `/api/auth/*`, 60/min on
+`/api/health`, 120/min as the backstop. Doing it in middleware rather than route
+by route means a route added later is covered by default rather than by someone
+remembering.
+
+Three paths are deliberately **excluded** and keep only their own per-route
+limiter: `/api/t/`, `/api/u/` and `/api/webhooks/`. The tracking pixel is the
+reason. Gmail proxies every recipient's images through a small pool of Google
+IPs, so one campaign's opens all arrive from a handful of addresses — a per-IP
+limit in front of it would refuse legitimate traffic from the second recipient
+onwards. The pixel's own rule is that it always returns the image whatever
+happens, and a 429 there would break that. The unsubscribe endpoint and the
+webhook receiver are excluded for the same shape of reason: both are called by
+someone else's infrastructure, and both already limit on something better than an
+IP — a signed token, verified before any work.
+
 ---
 
 ## D25 — Phase 4's confidence gate does not apply to a human-approved message
@@ -1139,3 +1157,113 @@ The numerator is restricted to the same trackable set as the denominator. Withou
 that, a send whose campaign later switched tracking off keeps its recorded open
 and the rate can exceed 100% — the kind of number that makes an operator
 distrust the entire page rather than the one row it appears in.
+
+---
+
+## D48 — The logger is hand-rolled, not pino
+
+**`PLAN.md` §2 names** pino for structured logging, and §8 Phase 10 asks for
+"structured logging with request IDs and no PII".
+
+**Built:** `src/server/observability/log.ts` — about a hundred lines writing one
+JSON object per line to stdout, with `child()`, a level threshold from
+`LOG_LEVEL`, and a redaction pass. `src/worker/log.ts` is now a one-line
+re-export so the twelve job handlers did not have to change.
+
+The interface was already pino's subset, written in Phase 5 and unit tested. What
+pino would have added is redaction and transports. Redaction is the one thing
+that had to exist, and it is twenty lines here because it is doing something
+pino's `redact` cannot: matching by **key name and by value**, so an address
+someone interpolated into a message string is caught as well as one passed under
+a key called `email`.
+
+Transports are the argument for pino and the reason against it here. Its speed
+comes from a worker thread doing the serialising, which needs a Node runtime it
+controls. This logger is imported by Next server components, route handlers,
+Server Actions **and** the worker; the app half runs inside Next's bundler, where
+`pino-pretty` and thread transports are a known source of "works in dev, silent
+in production". Both destinations — Vercel's log drain and Fly's — read stdout
+and parse JSON lines. There is nothing left for a transport to do.
+
+**What this gives up:** pino's serialisers, its ecosystem (`pino-http`,
+`pino-roll`), and its performance under sustained load. The last one is real and
+irrelevant at this volume: 500 sends a day is a few thousand log lines, not a few
+million.
+
+The redaction module is deliberately shared with the Sentry client (D49), so a
+field that is too sensitive to log cannot be reported.
+
+---
+
+## D49 — Sentry is an HTTP client, not the SDK
+
+**`PLAN.md` §2 and §8 Phase 10** both say "Sentry" and neither says how.
+
+**Built:** `src/server/clients/sentry/` — `parseDsn`, an envelope encoder, and a
+reporter over the same `createHttpClient` every other integration uses (D21).
+`@sentry/nextjs` is not installed.
+
+Sentry's wire format for an error is one POST of an NDJSON envelope. Writing it
+is ninety lines. Installing `@sentry/nextjs` instead would have put a build
+plugin into `next.config.ts`, wrapped the bundler, and added instrumentation to
+both the client and server bundles — for a single-operator application whose
+error volume is measured in events per week.
+
+Keeping it a typed client also keeps it under §0 rule 3: every external call goes
+through `src/server/clients/**`, has a Zod-validated response, a timeout and a
+retry policy, and is testable by injection. The SDK is exempt from all of that by
+being a black box.
+
+**What this gives up, precisely:**
+
+- **Source maps.** A stack trace points at bundled output, not at `send.ts:274`.
+  The frame's `in_app` flag still separates this code from `node_modules`.
+- **Tracing and performance.** No spans, no transactions, no web vitals.
+- **Session replay and breadcrumbs.** No automatic context about what happened
+  before the error.
+- **Automatic instrumentation.** Every capture site is explicit. In practice that
+  is three: `onRequestError`, the worker's process handlers, and
+  `logger.error`/`fatal`, which reports without the call site asking.
+
+It is capped at 30 events a minute, never throws, and never blocks the caller.
+Its own failures go straight to `process.stderr` — routing them through the
+logger would be a cycle, because `logger.error` reports to Sentry.
+
+Without `SENTRY_DSN` every entry point returns immediately, which is the default
+configuration and the path that gets the test. A GlitchTip DSN works unchanged:
+the envelope endpoint is the same protocol.
+
+---
+
+## D50 — Restore requires an explicit target database
+
+**§8 Phase 10 asks for** "backup and restore procedure, tested", with the phase's
+Definition of Done being "a restore from backup into a clean database succeeds".
+
+**Built:** `npm run db:backup` writes a `pg_dump -Fc` archive.
+`npm run db:restore` **requires `--target <database>`**, refuses a target equal to
+the database in `DATABASE_URL`, and drops and recreates whatever it is given.
+
+The refusal is the whole design. A restore script that defaults to the current
+database is one tab-completion away from replacing a live system with last
+night's copy, and the moment it is needed is the moment nobody is at their best.
+Requiring the target to be typed makes the destructive act explicit, and the
+name is validated against `^[a-z_][a-z0-9_]*$` — which is also the injection
+guard, since a database name cannot be a bind parameter in `CREATE DATABASE`.
+
+Restoring **beside** the live database rather than over it is also what makes the
+drill runnable at any time: the script restores into a scratch database, compares
+row counts table by table against the source, exits non-zero on a mismatch, and
+prints the command to drop it. That comparison is what caught the first two
+attempts — a `pg_restore` flag that takes no argument, and an archive path a
+container could not see — both of which reported success and restored nothing.
+
+Measured on the development database: 4.1 s to back up 4.4 MB across 29 tables
+and 80,096 rows; 5.9 s to restore, every table matching. Those numbers are in
+`docs/RUNBOOK.md` so an operator can tell "still working" from "hung".
+
+The archive always travels over a pipe rather than as a path argument, because
+`pg_dump` may be running inside the Postgres container and cannot see a host
+path. Deleting a dump matters: `backups/` is in `.gitignore`, since a dump is a
+complete copy of every lead's personal data and §3.2's deletion right cannot
+reach into git history.

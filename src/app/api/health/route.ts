@@ -57,7 +57,9 @@ export async function GET() {
   });
 
   // 200 while degraded so a load balancer does not pull the app for a queue
-  // hiccup. Only a hard `error` (database unreachable) fails the probe.
+  // hiccup. Only a hard `error` fails the probe, and `rollUp` in `health.ts`
+  // reserves that for the database — the one component whose loss a restart
+  // could plausibly fix. Everything else colours the body instead.
   return NextResponse.json(report, {
     status: report.status === "error" ? 503 : 200,
     headers: { "cache-control": "no-store" },

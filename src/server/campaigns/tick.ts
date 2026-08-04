@@ -5,6 +5,7 @@ import { claimEnrollment, dueEnrollments } from "@/server/db/queries/campaigns";
 import { scopedDb, SYSTEM_ACTOR, type ScopedDb } from "@/server/db/scoped";
 import type { TenantRow } from "@/server/db/tenancy";
 import { isUniqueViolation } from "@/server/leads/repository";
+import { errorFields, logger } from "@/server/observability/log";
 import { resolveSendingWindow } from "@/server/sending/checks";
 import {
   isWithinWindow,
@@ -129,10 +130,12 @@ export async function runEnrollmentTick(deps: TickDeps = {}): Promise<TickResult
       tally(result, outcome);
     } catch (cause) {
       result.errored += 1;
-      console.error("[enrollment.tick] enrollment failed", {
+      logger.error("enrollment failed", {
+        job: "enrollment.tick",
         enrollmentId: ref.id,
         workspaceId: ref.workspaceId,
-        error: cause instanceof Error ? cause.message : String(cause),
+        cause,
+        ...errorFields(cause),
       });
     }
   }

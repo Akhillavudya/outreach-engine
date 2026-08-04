@@ -25,7 +25,7 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | 7     | Inbox sync & reply classification  | shipped     |
 | 8     | Meetings                           | shipped     |
 | 9     | Analytics                          | shipped     |
-| 10    | Hardening & launch                 | next        |
+| 10    | Hardening & launch                 | shipped     |
 
 ## Requirements
 
@@ -90,6 +90,9 @@ load balancer does not pull the app for a transient hiccup.
 | `npm run db:studio`        | Drizzle Studio                                           |
 | `npm run db:seed`          | Seed one workspace, one user, three tags — and no leads   |
 | `npm run bench:analytics`  | Time the analytics rollup on 100k messages, then clean up |
+| `npm run loadtest`         | 5,000 leads and 500 sends/day; asserts every §3.3 safety rule |
+| `npm run db:backup`        | `pg_dump -Fc` to `backups/`, with per-table row counts     |
+| `npm run db:restore`       | Restore into a **named** target and compare row counts     |
 
 ## Architecture
 
@@ -327,6 +330,32 @@ database, which is created by `scripts/init-db.sql` on first `db:up`:
 npm run db:up
 npm run test:integration
 ```
+
+## Deployment
+
+Three pieces: the database on **Neon**, the app on **Vercel**, the worker on
+**Fly.io**. All free tier. `docs/DEPLOY.md` walks through it in order, including
+the two variables that only the worker needs and the one that has to be right
+before the first send.
+
+```bash
+docs/DEPLOY.md     # first deploy, step by step
+docs/RUNBOOK.md    # when something breaks: five procedures, each tested
+```
+
+The worker's image is `Dockerfile.worker` and its machine is `fly.toml`. The app
+needs neither — Vercel builds from the repository.
+
+Backups are your own, not just the provider's:
+
+```bash
+npm run db:backup
+npm run db:restore -- --target outreach_restore_check   # verify it, monthly
+```
+
+The restore refuses to run without an explicit `--target` and refuses to target
+the live database. It compares row counts table by table and exits non-zero on a
+mismatch, so "the backup works" is a thing you have observed rather than assumed.
 
 ## Known advisories
 

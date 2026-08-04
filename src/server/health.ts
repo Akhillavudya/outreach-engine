@@ -77,10 +77,40 @@ export interface HealthDeps {
   pingMailboxes: () => Promise<Omit<ComponentHealth, "latencyMs">>;
 }
 
+/**
+ * Which components can fail the probe, as opposed to merely colouring it.
+ *
+ * Only the database. The route turns `error` into a 503, and a 503 is an
+ * instruction to a platform to take the instance out of service — so the
+ * question this function answers is not "is anything wrong" but "would
+ * replacing this instance help".
+ *
+ * The queue answers no. If pg-boss is unreachable the app still renders every
+ * screen, still imports leads, still shows the inbox; restarting it changes
+ * nothing, because the fault is in the worker or in pg-boss's own schema. A
+ * fresh deployment is the case that makes this concrete: before the worker has
+ * ever started, the queue tables do not exist and the probe says "pg-boss is
+ * not installed" — a brand new, entirely correct deployment would otherwise
+ * report itself dead and never receive traffic.
+ *
+ * Mailboxes answer no even more clearly, and `mailboxHealthSummary` in the
+ * route already caps them at `degraded` for the reason stated there: one
+ * operator's expired Gmail grant is not a reason to pull the application.
+ *
+ * A down queue is still serious — nothing sends while it is down. It is
+ * reported as `degraded`, which is visible in the body, on `/settings`, and is
+ * the first thing `docs/RUNBOOK.md` tells the operator to look at. Loud, but
+ * not fatal.
+ */
+const FATAL_COMPONENTS = ["database"] as const;
+
 function rollUp(components: HealthReport["components"]): HealthReport["status"] {
+  for (const name of FATAL_COMPONENTS) {
+    if (components[name].status === "down") return "error";
+  }
+
   const statuses = Object.values(components).map((c) => c.status);
-  if (statuses.includes("down")) return "error";
-  if (statuses.includes("degraded")) return "degraded";
+  if (statuses.includes("down") || statuses.includes("degraded")) return "degraded";
   return "ok";
 }
 

@@ -5,6 +5,8 @@ import { z } from "zod";
 
 import { requireSession } from "@/server/auth";
 import { scopedDb } from "@/server/db/scoped";
+import { errorFields } from "@/server/observability/log";
+import { requestLogger } from "@/server/observability/request-context";
 
 import { decodeCsv, describeEncoding } from "../csv/decode";
 import { autoMapColumns, columnMappingSchema } from "../csv/mapping";
@@ -223,6 +225,14 @@ export async function confirmImportAction(
     return failure("Set the column mapping before importing.");
   }
 
+  // Resolved here rather than inside `after`, which runs once the response has
+  // been sent and is not guaranteed to still see the request's headers. The
+  // import runs in the background but stays greppable by the request that
+  // started it, which is the only way an operator's "it failed" is traceable.
+  const log = (await requestLogger({ workspaceId: session.workspaceId })).child({
+    job: "import.run",
+  });
+
   after(async () => {
     // A fresh handle: the request's scope is not guaranteed to outlive the
     // response, and the run must stay attributed to the operator who confirmed.
@@ -232,7 +242,11 @@ export async function confirmImportAction(
     } catch (error) {
       // runImport already recorded `failed` for anything it could attribute.
       // Reaching here means it could not even start.
-      console.error("import run failed", { importId: parsedId.data, error });
+      log.error("import run failed", {
+        importId: parsedId.data,
+        cause: error,
+        ...errorFields(error),
+      });
     }
   });
 

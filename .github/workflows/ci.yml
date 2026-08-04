@@ -141,3 +141,55 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # §8 Phase 10 asks for a load test at 5,000 leads and 500 sends a day. That
+  # run takes tens of minutes, which is not something to put in front of every
+  # pull request — so this runs the same script at a tenth of the size. The
+  # numbers it produces are not the benchmark; the assertions are the point.
+  # Every §3.3 safety rule is checked here: the cap holds exactly, the overflow
+  # is kept rather than dropped, a suppressed address is never sent to, and the
+  # warm-up ramp and the kill switch both bite.
+  loadtest:
+    name: load test (reduced)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: verify
+
+    env:
+      DATABASE_URL: postgresql://outreach:outreach@localhost:5433/outreach
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: outreach
+          POSTGRES_PASSWORD: outreach
+          POSTGRES_DB: outreach
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U outreach"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Prepare database
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c 'CREATE EXTENSION IF NOT EXISTS citext;' \
+            -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+          npm run db:migrate
+
+      - name: Load test
+        run: npm run loadtest -- --leads 500 --cap 50

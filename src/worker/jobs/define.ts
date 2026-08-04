@@ -71,13 +71,20 @@ export async function registerJob<T>(
 
       if (!parsed.success) {
         // Not retryable, and retrying would only delay the operator finding out.
+        //
+        // `log.error` is also the Sentry alert now — Phase 10 moved that into
+        // the logger so there is no way to report a failure to one and forget
+        // the other. This is the case that most needed it: a dead-lettered job
+        // is deleted immediately below, so without an alert the only trace is a
+        // line in a log nobody is reading and a follow-up that never happens.
         log.error("job payload failed validation", {
+          cause: parsed.error,
           issues: parsed.error.issues.map((issue) => ({
             path: issue.path.join("."),
             message: issue.message,
           })),
+          deadLettered: true,
         });
-        // TODO(phase-10): raise a Sentry alert here as well as dead-lettering.
         await boss.deleteJob(definition.queue, job.id);
         return;
       }
@@ -89,7 +96,11 @@ export async function registerJob<T>(
       } catch (cause) {
         // Rethrown so pg-boss records the failure and applies the retry policy.
         // Logged here because the queue only keeps the serialised error.
-        log.error("job failed", { ms: Date.now() - startedAt, ...errorFields(cause) });
+        log.error("job failed", {
+          ms: Date.now() - startedAt,
+          cause,
+          ...errorFields(cause),
+        });
         throw cause;
       }
     },

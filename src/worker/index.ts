@@ -1,6 +1,7 @@
 import type { PgBoss } from "pg-boss";
 
 import { serverEnv } from "@/env";
+import { flushSentry } from "@/server/clients/sentry";
 import { closeDatabase, pingDatabase } from "@/server/db";
 
 import { createBoss, ensureQueues } from "./boss";
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
   const boss = createBoss("worker");
 
   boss.on("error", (error: unknown) => {
-    logger.error("queue error", errorFields(error));
+    logger.error("queue error", { cause: error, ...errorFields(error) });
   });
 
   await boss.start();
@@ -184,8 +185,8 @@ function installShutdownHandlers(boss: PgBoss): void {
         logger.info("shutdown complete");
         process.exit(0);
       } catch (cause) {
-        logger.error("shutdown failed", errorFields(cause));
-        process.exit(1);
+        logger.error("shutdown failed", { cause, ...errorFields(cause) });
+        void exitAfterFlush(1);
       }
     })();
   };
@@ -196,11 +197,40 @@ function installShutdownHandlers(boss: PgBoss): void {
   process.on("unhandledRejection", (reason) => {
     // Logged rather than swallowed, and not fatal: one rejected promise in a
     // job must not take down a process that is mid-send for another workspace.
-    logger.error("unhandled rejection", errorFields(reason));
+    logger.error("unhandled rejection", { cause: reason, ...errorFields(reason) });
+  });
+
+  /**
+   * An `uncaughtException` is different, and is the one case where exiting is
+   * correct: the stack that threw is gone, so any state it was half-way through
+   * mutating stays half-way. Continuing means running jobs on top of a process
+   * whose invariants no longer hold — and `message.send` is a job with an
+   * irreversible external side effect.
+   *
+   * So: report it, wait for the report to actually leave, then die and let the
+   * platform restart a clean process. `flushSentry` is awaited here and nowhere
+   * else, because this is the only place where not waiting loses the event.
+   */
+  process.on("uncaughtException", (cause) => {
+    logger.fatal("uncaught exception", { cause, ...errorFields(cause) });
+    void exitAfterFlush(1);
   });
 }
 
+/** Gives an in-flight alert a bounded moment to land before the process ends. */
+async function exitAfterFlush(code: number): Promise<void> {
+  try {
+    await Promise.race([
+      flushSentry(),
+      new Promise((resolve) => setTimeout(resolve, 2_000)),
+    ]);
+  } catch {
+    // Nothing left to report to.
+  }
+  process.exit(code);
+}
+
 main().catch((cause: unknown) => {
-  logger.fatal("worker failed to start", errorFields(cause));
-  process.exit(1);
+  logger.fatal("worker failed to start", { cause, ...errorFields(cause) });
+  void exitAfterFlush(1);
 });

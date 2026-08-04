@@ -1,0 +1,40 @@
+# Keeps the build context small and, more importantly, keeps secrets and
+# personal data out of an image that gets pushed to a registry.
+
+node_modules
+.next
+out
+build
+coverage
+playwright-report
+test-results
+blob-report
+.playwright
+
+# Never in an image. `.env*` holds the encryption key and the OAuth secrets;
+# `backups/` is a complete copy of every lead's personal data.
+.env
+.env.*
+!.env.example
+backups
+
+.git
+.github
+.scratch
+.docker-data
+.vercel
+
+# The worker runs none of these.
+tests
+public
+components.json
+playwright.config.ts
+vitest.config.mts
+postcss.config.mjs
+next.config.ts
+eslint.config.mjs
+docker-compose.yml
+Dockerfile*
+*.md
+!README.md
+*.tsbuildinfo

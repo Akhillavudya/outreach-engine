@@ -1,0 +1,53 @@
+# The worker — `PLAN.md` §2: "a separate long-lived worker process ... Do not
+# put job execution in Next.js route handlers or serverless functions."
+#
+# Only the worker is containerised. The Next app goes to Vercel, which builds
+# from the repository and needs no Dockerfile (`docs/DEPLOY.md`).
+#
+# Two stages: the first installs every dependency and compiles nothing, the
+# second keeps only what a running worker needs. The worker is executed by
+# `tsx` straight from TypeScript rather than being compiled, which is what
+# `npm run worker` already does locally — one execution path, so a bug cannot
+# appear only in production.
+
+# ---- deps -------------------------------------------------------------------
+FROM node:22-alpine AS deps
+WORKDIR /app
+
+# Only the manifests, so this layer is cached until a dependency actually
+# changes. Copying the source first would rebuild node_modules on every commit.
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# ---- runtime ----------------------------------------------------------------
+FROM node:22-alpine AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production
+# Fly's log collector reads stdout; the logger writes one JSON object per line
+# to it (`src/server/observability/log.ts`), so nothing else is needed.
+ENV LOG_LEVEL=info
+
+# `tini` reaps zombies and forwards signals. Without an init, SIGTERM from
+# `fly deploy` reaches PID 1 and stops there — the worker never runs its
+# graceful shutdown, and a `message.send` in flight is killed between the Gmail
+# call and the row that records it. That is the one failure mode this system
+# must not have: an email delivered and not recorded is an email sent twice.
+RUN apk add --no-cache tini
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY tsconfig.json ./
+COPY scripts ./scripts
+COPY src ./src
+COPY drizzle ./drizzle
+
+# Never root. The worker reads a database URL and OAuth keys; a container
+# escape should not also be a root shell.
+USER node
+
+# No EXPOSE and no port: the worker serves nothing. It polls Postgres for jobs
+# and talks out to Google. Fly's health check is process-level (`fly.toml`).
+
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["npx", "tsx", "--conditions=react-server", "scripts/worker.ts"]

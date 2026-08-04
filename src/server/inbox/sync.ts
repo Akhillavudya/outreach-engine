@@ -17,6 +17,7 @@ import type { TenantRow } from "@/server/db/tenancy";
 import { emailDomain } from "@/server/leads/normalise";
 import { isUniqueViolation } from "@/server/leads/repository";
 import { hashEmail } from "@/server/leads/suppression";
+import { errorFields, logger } from "@/server/observability/log";
 import { accessTokenFor, type Mailbox } from "@/server/sending/mailbox";
 
 import { applyIntent } from "./apply";
@@ -135,10 +136,12 @@ export async function runMailboxSync(deps: SyncDeps = {}): Promise<SyncResult> {
       results.push(await syncMailbox(data, mailbox, deps));
     } catch (cause) {
       errored += 1;
-      console.error("[mailbox.sync] mailbox failed", {
+      logger.error("mailbox failed", {
+        job: "mailbox.sync",
         mailboxId: ref.id,
         workspaceId: ref.workspaceId,
-        error: cause instanceof Error ? cause.message : String(cause),
+        cause,
+        ...errorFields(cause),
       });
     }
   }

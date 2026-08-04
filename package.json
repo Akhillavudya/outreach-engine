@@ -23,7 +23,10 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx --conditions=react-server scripts/seed-dev.ts",
+    "db:backup": "tsx --conditions=react-server scripts/backup.ts",
+    "db:restore": "tsx --conditions=react-server scripts/restore.ts",
     "bench:analytics": "tsx --conditions=react-server scripts/bench-analytics.ts",
+    "loadtest": "tsx --conditions=react-server scripts/load-test.ts",
     "worker": "tsx --conditions=react-server scripts/worker.ts",
     "worker:watch": "tsx watch --conditions=react-server scripts/worker.ts",
     "verify": "npm run lint && npm run typecheck && npm run build && npm run test"
