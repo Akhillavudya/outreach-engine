@@ -8,6 +8,8 @@ import { enrollmentTickJob } from "./jobs/enrollment-tick";
 import { messageRenderJob } from "./jobs/message-render";
 import { messageSendJob } from "./jobs/message-send";
 import { mailboxHealthcheckJob } from "./jobs/mailbox-healthcheck";
+import { mailboxSyncJob } from "./jobs/mailbox-sync";
+import { replyClassifyJob } from "./jobs/reply-classify";
 import { registerJob } from "./jobs/define";
 import { errorFields, logger } from "./log";
 import { QUEUES } from "./queues";
@@ -21,15 +23,23 @@ import { QUEUES } from "./queues";
  * Run with `npm run worker`. Deployed as its own always-on service reading the
  * same `DATABASE_URL` as the app.
  *
- * Four of §5's jobs are registered: `enrollment.tick`, `message.render`,
- * `message.send` and `mailbox.healthcheck`. The rest arrive with the phases that
- * need them — `mailbox.sync` and `reply.classify` in Phase 7 — and a queue
- * registered here with no producer would be a worker that looks busier than it
- * is.
+ * Six of §5's jobs are registered: `enrollment.tick`, `message.render`,
+ * `message.send`, `mailbox.healthcheck`, `mailbox.sync` and `reply.classify`.
+ * The rest arrive with the phases that need them, and a queue registered here
+ * with no producer would be a worker that looks busier than it is.
  */
 
 /** §5's cron for `mailbox.healthcheck`. */
 const HEALTHCHECK_CRON = "0 * * * *";
+
+/**
+ * §5's cron for `mailbox.sync`.
+ *
+ * Two minutes is what makes §8 Phase 7's "replies appear within 2 minutes" a
+ * fact rather than an aspiration. A quiet mailbox costs one `history.list` call
+ * per pass, which returns nothing and is well inside Gmail's quota.
+ */
+const MAILBOX_SYNC_CRON = "*/2 * * * *";
 
 /**
  * §5's cron for `enrollment.tick`.
@@ -60,10 +70,13 @@ async function main(): Promise<void> {
   await registerJob(boss, messageRenderJob);
   await registerJob(boss, messageSendJob);
   await registerJob(boss, mailboxHealthcheckJob);
+  await registerJob(boss, mailboxSyncJob);
+  await registerJob(boss, replyClassifyJob);
 
   // Idempotent: pg-boss upserts the schedule by queue name, so a redeploy
   // replaces it rather than accumulating duplicates.
   await boss.schedule(QUEUES.mailboxHealthcheck, HEALTHCHECK_CRON, {}, { tz: "UTC" });
+  await boss.schedule(QUEUES.mailboxSync, MAILBOX_SYNC_CRON, {}, { tz: "UTC" });
   // UTC rather than the workspace's zone: the tick itself is zone-agnostic, and
   // every window decision inside it is evaluated in the lead's or the mailbox's
   // timezone. A cron in local time would only add a second place to be wrong.
@@ -76,6 +89,8 @@ async function main(): Promise<void> {
       QUEUES.messageRender,
       QUEUES.messageSend,
       QUEUES.mailboxHealthcheck,
+      QUEUES.mailboxSync,
+      QUEUES.replyClassify,
     ],
     nodeEnv: env.NODE_ENV,
   });

@@ -21,8 +21,10 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | 3     | Lead database UI                   | shipped     |
 | 4     | AI personalisation                 | shipped     |
 | 5     | Sending engine                     | shipped     |
-| 6     | Sequences & scheduling             | next        |
-| 7–10  | See `PLAN.md` §8                   | not started |
+| 6     | Campaigns & sequences              | shipped     |
+| 7     | Inbox sync & reply classification  | shipped     |
+| 8     | Meetings                           | next        |
+| 9–10  | See `PLAN.md` §8                   | not started |
 
 ## Requirements
 
@@ -60,9 +62,10 @@ npm run worker       # separate terminal — nothing sends without it
 ```
 
 The worker is its own always-on process, not a route handler. Sending, token
-refresh and (from Phase 6) scheduled follow-ups all run there. With the app up
-and the worker down, messages queue and wait; nothing is lost and nothing goes
-out.
+refresh, scheduled follow-ups, mailbox sync and reply classification all run
+there — with the worker down, no reply is detected and no sequence stops itself.
+With the app up and the worker down, messages queue and wait; nothing is lost
+and nothing goes out.
 
 `GET /api/health` reports database, queue, and mailbox status. It returns 503
 only when the database is unreachable — a degraded queue still returns 200 so a
@@ -118,8 +121,8 @@ assertions.
 
 Google is the only provider. Signing in for the first time creates a workspace
 and an owner user in one transaction. Login requests identity scopes only —
-the Gmail and Calendar grants are requested separately at mailbox-connect time
-in Phase 5.
+the Gmail grants are requested separately at mailbox-connect time, and the
+Calendar grant will be, in Phase 8.
 
 Without `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` the app still boots, builds and
 tests; `/login` explains what is missing instead of failing on a dead button.
@@ -170,9 +173,15 @@ itself as unconfigured rather than sending an anonymous one.
 
 Mail goes out through a Gmail account connected in **Settings → Sending**. The
 grant is incremental: signing in asks for identity, connecting a mailbox asks
-for `gmail.send` on top. Tokens are stored AES-256-GCM encrypted, sealed under
-the mailbox id and column name, so a ciphertext moved between rows or columns
-fails to open rather than quietly authorising the wrong account.
+for `gmail.send` and `gmail.readonly` on top. Tokens are stored AES-256-GCM
+encrypted, sealed under the mailbox id and column name, so a ciphertext moved
+between rows or columns fails to open rather than quietly authorising the wrong
+account.
+
+> **Upgrading from before Phase 7:** a mailbox connected under Phase 5 holds a
+> send-only grant, and Google cannot widen it retroactively. Such a mailbox
+> sends perfectly and finds no replies. **Settings → Sending** says so and
+> offers a one-click reconnect; nothing already sent is affected.
 
 Every send runs the same chain immediately before the API call, never at
 enrolment time: kill switch → do-not-contact → suppression → mailbox health →
@@ -202,6 +211,32 @@ Every outbound email carries the workspace's postal address and an HMAC-signed
 one-click unsubscribe link (RFC 8058). Sending is blocked outright until a
 postal address is set. Open tracking is opt-in per campaign, off by default, and
 labelled unreliable everywhere it is shown.
+
+### Inbox and replies
+
+The worker polls Gmail's History API every two minutes, matches inbound messages
+to leads, and classifies what the sender meant. Replies appear on **Inbox**
+grouped by the decision they call for — wants to talk, not now, needs a read,
+closed and automatic — with the classifier's label, its confidence and its
+reasoning shown on every row.
+
+- **A reply stops every sequence for that lead**, across campaigns, cancelling
+  pending steps that were already rendered — not just the enrolment.
+- **An out-of-office does not.** It is detected from RFC 3834 headers before any
+  model runs, and pushes the follow-up back to the date the responder named, or
+  three days if it named none.
+- **A hard bounce (SMTP 5.x.x) suppresses the address permanently** and stops
+  every enrolment for it. A soft bounce (4.x.x) does not — a full mailbox is not
+  a dead one — but three within 90 days escalate.
+- **An unsubscribe asked for in a reply** is honoured exactly as clicking the
+  link is, on the same code path.
+- **Nothing that does not match a known lead is stored.** This reads the
+  operator's real mailbox, and the match is the privacy boundary.
+
+Corrections on the Inbox screen are applied, not merely recorded: relabelling a
+reply as an unsubscribe request suppresses the address. They are never
+reversible in the other direction — a stopped sequence does not restart, because
+that would mean mailing a stranger again as a side effect of tidying a label.
 
 ### Rules enforced by tooling, not by memory
 

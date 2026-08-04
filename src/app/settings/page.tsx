@@ -4,6 +4,7 @@ import { getSession, isGoogleConfigured } from "@/server/auth";
 import { sendCountForDate } from "@/server/db/queries/sending";
 import { getWorkspaceSendingContext } from "@/server/db/queries/workspace";
 import { scopedDb } from "@/server/db/scoped";
+import { canSync } from "@/server/inbox/sync";
 import { warmupDaysRemaining, warmupState } from "@/server/sending/warmup";
 import { isWithinWindow, nextWindowOpening } from "@/server/sending/window";
 import { localDate } from "@/server/sending/zone";
@@ -70,6 +71,9 @@ export default async function SettingsPage(): Promise<React.JSX.Element> {
         status: mailbox.status,
         lastError: mailbox.lastError,
         connected: mailbox.encryptedRefreshToken !== null,
+        // Read from the grant Google actually issued, not from what was asked
+        // for — a Phase 5 mailbox holds a send-only one until it is reconnected.
+        canReadReplies: canSync(mailbox),
         dailyCap: mailbox.dailyCap,
         windowStart: mailbox.windowStart,
         windowEnd: mailbox.windowEnd,

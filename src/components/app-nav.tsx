@@ -15,14 +15,14 @@ import { cn } from "@/lib/utils";
  * a row of the lead table the operator does not see, and the density target is
  * fifty of them on a laptop.
  *
- * Inbox and Analytics arrive with the phases that build them — §0 rule 2 — and
- * a nav full of dead links would make the app look broken rather than
- * unfinished.
+ * Analytics arrives with the phase that builds it — §0 rule 2 — and a nav full
+ * of dead links would make the app look broken rather than unfinished.
  */
 
 const LINKS = [
   { href: "/leads", label: "Leads" },
   { href: "/campaigns", label: "Campaigns" },
+  { href: "/inbox", label: "Inbox" },
   { href: "/drafts", label: "Drafts" },
   { href: "/tasks", label: "Tasks" },
   { href: "/ai/playground", label: "Playground" },

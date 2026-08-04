@@ -13,9 +13,11 @@ import { createHttpClient, HttpError, type HttpClient } from "../http";
  * calendar will each add theirs with `include_granted_scopes=true`, which makes
  * a later grant additive rather than a replacement.
  *
- * Only `gmail.send` is requested here. Reading the mailbox is Phase 7's job and
- * asking now for a restricted scope nothing uses would be the kind of consent
- * screen that makes an operator close the tab.
+ * Phase 7 added `gmail.readonly` alongside `gmail.send`. Google cannot widen an
+ * existing grant retroactively, so a mailbox connected under Phase 5 keeps a
+ * send-only grant until the operator reconnects it once — which is why
+ * `mailboxes.grantedScopes` records what was actually given, rather than the
+ * app assuming it got what it asked for.
  */
 
 const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -34,6 +36,13 @@ export const MAILBOX_SCOPES = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/gmail.send",
+  /**
+   * §5's `mailbox.sync`. `readonly` rather than `modify`: this system never
+   * labels, archives or deletes anything in the operator's mailbox, and asking
+   * for a permission it does not exercise is how a consent screen loses an
+   * operator's trust — and Google's restricted-scope review.
+   */
+  "https://www.googleapis.com/auth/gmail.readonly",
 ] as const;
 
 export interface GoogleTokens {

@@ -95,6 +95,12 @@ export async function storeTokens(
         ? { encryptedRefreshToken: seal(tokens.refreshToken, aad(mailboxId, "refresh")) }
         : {}),
       tokenExpiresAt: tokens.expiresAt,
+      // What Google *gave*, not what was asked for. A mailbox connected before
+      // Phase 7 holds a send-only grant, and `mailbox.sync` skips it until the
+      // operator reconnects — which the settings screen can only say if the
+      // answer is recorded here. Refreshes echo the granted scope back, so this
+      // stays current without a second call.
+      ...(tokens.scope ? { grantedScopes: tokens.scope } : {}),
       status: "healthy",
       lastError: null,
     },

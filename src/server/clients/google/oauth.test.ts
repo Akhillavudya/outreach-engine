@@ -78,15 +78,18 @@ describe("consentUrl", () => {
     expect(url.searchParams.get("prompt")).toBe("consent");
   });
 
-  it("requests the send scope and nothing that reads the mailbox", () => {
+  it("requests exactly the two Gmail scopes the app exercises", () => {
     const scopes = new URL(oauth.consentUrl({ state: "abc" }))
       .searchParams.get("scope")
       ?.split(" ");
 
     expect(scopes).toContain("https://www.googleapis.com/auth/gmail.send");
-    // Reading the mailbox is Phase 7. Asking now for a restricted scope that
-    // nothing uses is how a first-run consent screen scares an operator off.
-    expect(scopes).not.toContain("https://www.googleapis.com/auth/gmail.readonly");
+    // Phase 7's `mailbox.sync`. Read-only, not `modify`: nothing in this system
+    // labels, archives or deletes anything in the operator's mailbox.
+    expect(scopes).toContain("https://www.googleapis.com/auth/gmail.readonly");
+    expect(scopes).not.toContain("https://www.googleapis.com/auth/gmail.modify");
+    // The calendar grant is Phase 8's. Asking now for a scope nothing uses is
+    // how a consent screen scares an operator off.
     expect(scopes).not.toContain("https://www.googleapis.com/auth/calendar");
   });
 

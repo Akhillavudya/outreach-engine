@@ -43,6 +43,13 @@
       "when": 1785787453993,
       "tag": "0005_typical_spiral",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785819386320,
+      "tag": "0006_milky_xorn",
+      "breakpoints": true
     }
   ]
 }

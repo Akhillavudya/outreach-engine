@@ -35,6 +35,15 @@ export interface MailboxView {
   lastError: string | null;
   /** Whether a refresh token is stored. Without one the mailbox cannot send. */
   connected: boolean;
+  /**
+   * Whether the stored grant includes `gmail.readonly`.
+   *
+   * False for every mailbox connected before Phase 7, because Google cannot
+   * widen an existing grant. Such a mailbox sends perfectly and finds no
+   * replies, which is exactly the kind of silent half-working state §7's
+   * "errors say what happened and what to do" exists to prevent.
+   */
+  canReadReplies: boolean;
   dailyCap: number;
   windowStart: number;
   windowEnd: number;
@@ -76,8 +85,9 @@ export function MailboxPanel({
       <div className="rounded-lg border border-dashed border-border px-6 py-12 text-center">
         <p className="mx-auto max-w-prose text-sm text-muted-foreground">
           No mailbox connected yet. Connecting one asks Google for permission to send
-          mail as that account — nothing else. Reading the mailbox is a separate
-          permission asked for later, when there is something that needs it.
+          mail as that account, and to read it — reading is how replies, bounces and
+          out-of-office notices are detected, and it is the only way a sequence can stop
+          itself when someone answers.
         </p>
         <ConnectButton className="mt-4" label="Connect a Gmail mailbox" />
       </div>
@@ -148,6 +158,25 @@ function MailboxCard({
               : "This mailbox is not sending"}
           </AlertTitle>
           <AlertDescription>{mailbox.lastError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {mailbox.connected && !mailbox.canReadReplies ? (
+        <Alert>
+          <AlertTitle>Reply detection is off — reconnect to turn it on</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <span>
+              This mailbox was connected with permission to send only, so replies,
+              bounces and out-of-office notices are not being seen — and sequences will
+              not stop when someone answers. Google cannot add the permission to an
+              existing connection; reconnecting once fixes it, and nothing already sent
+              is affected.
+            </span>
+            <Button
+              render={<a href="/api/mailboxes/google">Reconnect to enable replies</a>}
+              variant="outline"
+            />
+          </AlertDescription>
         </Alert>
       ) : null}
 

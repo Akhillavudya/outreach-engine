@@ -22,6 +22,10 @@ export const QUEUES = {
   messageSend: "message.send",
   /** §5 `mailbox.healthcheck`, cron `0 * * * *`. */
   mailboxHealthcheck: "mailbox.healthcheck",
+  /** §5 `mailbox.sync`, every two minutes. Gmail History API delta sync. */
+  mailboxSync: "mailbox.sync",
+  /** §5 `reply.classify`. One reply, one intent. */
+  replyClassify: "reply.classify",
   /**
    * Where a job goes after its retries are exhausted.
    *
@@ -61,6 +65,28 @@ export type MailboxHealthcheckPayload = z.infer<typeof mailboxHealthcheckPayload
 export const enrollmentTickPayload = z.object({}).loose();
 
 export type EnrollmentTickPayload = z.infer<typeof enrollmentTickPayload>;
+
+/**
+ * `mailbox.sync` serves every workspace from one cron, like the healthcheck and
+ * the tick, so it too takes no arguments.
+ */
+export const mailboxSyncPayload = z.object({}).loose();
+
+export type MailboxSyncPayload = z.infer<typeof mailboxSyncPayload>;
+
+/**
+ * `reply.classify`'s payload.
+ *
+ * The workspace id travels with the job for the same reason `message.send`'s
+ * does: the handler opens a `scopedDb` before it reads anything, which is what
+ * keeps §0 rule 9 true inside the worker.
+ */
+export const replyClassifyPayload = z.object({
+  workspaceId: z.uuid(),
+  replyId: z.uuid(),
+});
+
+export type ReplyClassifyPayload = z.infer<typeof replyClassifyPayload>;
 
 /** `message.render`'s payload — the same shape and the same reasoning as send. */
 export const messageRenderPayload = z.object({

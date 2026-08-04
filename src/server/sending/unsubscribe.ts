@@ -34,7 +34,15 @@ import { hashEmail } from "@/server/leads/suppression";
  *    opposite order would leave a stopped enrolment and a contactable address.
  */
 
-export type UnsubscribeSource = "one_click" | "confirmed_link";
+/**
+ * How the request reached us.
+ *
+ * `reply` is Phase 7's: §3.2 requires "an unsubscribe request in a reply is
+ * honoured the same as clicking the link", and honouring it *the same* means
+ * running the same four writes rather than a parallel implementation that
+ * drifts.
+ */
+export type UnsubscribeSource = "one_click" | "confirmed_link" | "reply";
 
 export interface UnsubscribeResult {
   /** False when this call is what suppressed the address. */
@@ -62,7 +70,35 @@ export async function recordUnsubscribe(
   claims: LinkClaims,
   source: UnsubscribeSource,
 ): Promise<UnsubscribeResult> {
-  const lead = await data.leads.findById(claims.leadId);
+  return unsubscribeLead(data, claims.leadId, {
+    source,
+    ...(claims.messageId ? { messageId: claims.messageId } : {}),
+  });
+}
+
+export interface UnsubscribeInput {
+  source: UnsubscribeSource;
+  /** The outbound message this was a response to, for attribution. */
+  messageId?: string;
+  /** Extra context for the timeline entry — Phase 7 passes the reply id. */
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Suppresses a lead's address and stops everything scheduled for them.
+ *
+ * The one definition of what unsubscribing means, called by the HMAC link
+ * endpoint and by Phase 7's `unsubscribe_request` classification alike. Keeping
+ * them on one path is what makes §3.2's "honoured the same" literally true
+ * rather than aspirational.
+ */
+export async function unsubscribeLead(
+  data: ScopedDb,
+  leadId: string,
+  input: UnsubscribeInput,
+): Promise<UnsubscribeResult> {
+  const { source } = input;
+  const lead = await data.leads.findById(leadId);
 
   // A valid token for a lead that no longer exists. §3.2's purge deletes the
   // lead and leaves the suppression hash behind, so this is the *expected*
@@ -100,8 +136,8 @@ export async function recordUnsubscribe(
     // The event is attributed to the message that carried the link where the
     // token names one. Without it the operator can see *that* someone left but
     // not which email did it, which is the single most useful thing to know.
-    if (claims.messageId) {
-      await recordUnsubscribeEvent(tx, claims.messageId);
+    if (input.messageId) {
+      await recordUnsubscribeEvent(tx, input.messageId);
     }
 
     await tx.activities.insert(
@@ -113,11 +149,16 @@ export async function recordUnsubscribe(
         actor: "system",
         type: "unsubscribed",
         summary: alreadySuppressed
-          ? "Unsubscribe link used again — already on the suppression list."
-          : "Unsubscribed. Added to the suppression list and removed from all sequences.",
+          ? source === "reply"
+            ? "Asked to be removed in a reply — already on the suppression list."
+            : "Unsubscribe link used again — already on the suppression list."
+          : source === "reply"
+            ? "Asked to be removed in a reply. Added to the suppression list and removed from all sequences."
+            : "Unsubscribed. Added to the suppression list and removed from all sequences.",
         metadata: {
+          ...(input.metadata ?? {}),
           source,
-          ...(claims.messageId ? { messageId: claims.messageId } : {}),
+          ...(input.messageId ? { messageId: input.messageId } : {}),
           enrollmentsStopped,
         },
       },
@@ -143,7 +184,9 @@ async function insertSuppression(
         notes:
           source === "one_click"
             ? "One-click unsubscribe from the email client."
-            : "Unsubscribe link in the email footer.",
+            : source === "reply"
+              ? "Asked to be removed, in a reply."
+              : "Unsubscribe link in the email footer.",
       },
       "suppression.unsubscribed",
     );

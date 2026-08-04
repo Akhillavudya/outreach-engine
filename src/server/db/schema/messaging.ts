@@ -204,6 +204,16 @@ export const replies = pgTable(
       .notNull()
       .references(() => leads.id, { onDelete: "cascade" }),
     threadId: uuid().references(() => threads.id, { onDelete: "set null" }),
+    /**
+     * Gmail's id for the inbound message — `mailbox.sync`'s idempotency key
+     * (§0 rule 7), the same role `messages.idempotencyKey` plays for sends.
+     *
+     * The unique index below is the mechanism: a history page replayed after a
+     * crash collides instead of storing the prospect's reply a second time.
+     * Nullable so a reply recorded by any future non-Gmail path is still
+     * representable.
+     */
+    providerMessageId: text(),
     fromEmail: citext().notNull(),
     snippet: text(),
     bodyText: text(),
@@ -219,6 +229,11 @@ export const replies = pgTable(
     index("replies_lead_idx").on(t.leadId),
     index("replies_thread_idx").on(t.threadId),
     index("replies_workspace_intent_idx").on(t.workspaceId, t.intent),
+    uniqueIndex("replies_workspace_provider_message_key")
+      .on(t.workspaceId, t.providerMessageId)
+      .where(sql`${t.providerMessageId} is not null`),
+    /** `/inbox` reads newest-first within an intent group. */
+    index("replies_workspace_received_idx").on(t.workspaceId, t.receivedAt),
   ],
 );
 

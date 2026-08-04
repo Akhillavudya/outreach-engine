@@ -21,6 +21,9 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { aiPrompts, tags, users, workspaces } from "../src/server/db/schema";
 import {
+  CLASSIFY_SYSTEM_PROMPT,
+  CLASSIFY_USER_TEMPLATE,
+  CLASSIFY_VARIABLES,
   OUTREACH_SYSTEM_PROMPT,
   OUTREACH_USER_TEMPLATE,
   OUTREACH_VARIABLES,
@@ -107,17 +110,32 @@ async function main(): Promise<void> {
     // onConflictDoNothing against (workspaceId, name, version): re-running the
     // seed must not overwrite a v1 the operator has since edited, and must not
     // demote a v2 they promoted in the playground.
+    //
+    // Phase 7 adds `reply.classify` on the same terms: `classify.ts` loads the
+    // active version and has no fallback either, so without this row every
+    // reply stays unclassified in `/inbox`.
     const insertedPrompts = await tx
       .insert(aiPrompts)
-      .values({
-        workspaceId: workspace.id,
-        name: "outreach.first_touch",
-        version: 1,
-        systemPrompt: OUTREACH_SYSTEM_PROMPT,
-        userTemplate: OUTREACH_USER_TEMPLATE,
-        variables: OUTREACH_VARIABLES,
-        active: true,
-      })
+      .values([
+        {
+          workspaceId: workspace.id,
+          name: "outreach.first_touch",
+          version: 1,
+          systemPrompt: OUTREACH_SYSTEM_PROMPT,
+          userTemplate: OUTREACH_USER_TEMPLATE,
+          variables: OUTREACH_VARIABLES,
+          active: true,
+        },
+        {
+          workspaceId: workspace.id,
+          name: "reply.classify",
+          version: 1,
+          systemPrompt: CLASSIFY_SYSTEM_PROMPT,
+          userTemplate: CLASSIFY_USER_TEMPLATE,
+          variables: CLASSIFY_VARIABLES,
+          active: true,
+        },
+      ])
       .onConflictDoNothing()
       .returning({ id: aiPrompts.id });
 
@@ -126,7 +144,7 @@ async function main(): Promise<void> {
       workspaceExisted: Boolean(existing[0]),
       ownerCreated,
       tagsCreated: insertedTags.length,
-      promptCreated: insertedPrompts.length > 0,
+      promptsCreated: insertedPrompts.length,
     };
   });
 
@@ -136,7 +154,7 @@ async function main(): Promise<void> {
         `${summary.workspaceExisted ? "already existed" : "created"}`,
       `seed-dev: owner ${OWNER_EMAIL} ${summary.ownerCreated ? "created" : "already existed"}`,
       `seed-dev: ${summary.tagsCreated} of ${STARTER_TAGS.length} tags created`,
-      `seed-dev: outreach.first_touch v1 ${summary.promptCreated ? "created and activated" : "already existed"}`,
+      `seed-dev: ${summary.promptsCreated} of 2 prompts created and activated (outreach.first_touch, reply.classify)`,
       "seed-dev: no leads seeded, by design — import your own.",
     ].join("\n"),
   );

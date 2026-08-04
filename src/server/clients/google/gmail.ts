@@ -42,6 +42,14 @@ export type GmailErrorKind =
   | "forbidden"
   | "rejected"
   | "rate_limited"
+  /**
+   * The stored `historyId` is older than Gmail's retention window, so the delta
+   * is gone. Raised by `gmail-read.ts`, and the documented signal for
+   * `mailbox.sync`'s full re-sync fallback (§5) rather than an error to report.
+   */
+  | "history_expired"
+  /** A message id from a history page that has since been deleted. Skippable. */
+  | "not_found"
   | "unknown";
 
 export class GmailError extends Error {

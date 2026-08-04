@@ -693,3 +693,186 @@ that can never open — and pausing raises a task instead of retrying forever.
 
 The integration test asserts this shape directly: it sends step 2 at `T0+3d`,
 then checks `nextRunAt === T0+10d` on a later tick rather than the same one.
+
+---
+
+## D32 — A reply is stored in `replies`, not as an inbound `messages` row
+
+**§4 defines both**, and `messages.direction` has an `inbound` value that
+nothing has ever written.
+
+**Built:** `mailbox.sync` writes `replies` only. `messages` stays outbound.
+
+`src/server/db/queries/timeline.ts` reads both tables into one union, so a reply
+written to both would appear on the lead's timeline twice — once as a message
+and once as a reply, with the same words under two different headings. §7 makes
+that timeline the product's signature element and says one screen should answer
+"what is going on with this person" completely; the same sentence twice is the
+opposite of that.
+
+`replies` is also the richer table for the job: it carries `intent`,
+`confidence` and `classifiedAt`, which is what `/inbox` groups by. The `inbound`
+direction stays in the enum for a future channel that has no reply semantics.
+
+---
+
+## D33 — Inbox mail that matches no lead is discarded, never stored
+
+**§5 says** "match inbound messages to threads → create `replies`".
+
+**Built:** `matchInbound` resolves through four strategies and returns `null`
+when none hit; the sync counts that message as discarded and stores nothing.
+
+This is not an optimisation. `mailbox.sync` reads the operator's **real
+mailbox** — their accountant, their bank, their family are in it — and the only
+thing standing between that and this database is the match. So the match is
+written as a filter with no fallback: it never creates a lead from an unknown
+sender, and there is no "unmatched" table for those messages to accumulate in.
+
+The consequence is accepted: a reply from an address we have never seen, in a
+thread we never sent, is invisible to the app. It is also, from the data's point
+of view, indistinguishable from personal mail — and the operator still has it in
+Gmail, where it arrived.
+
+An integration test asserts the negative directly: an unrelated message
+increases neither `leads` nor `replies`.
+
+---
+
+## D34 — Out-of-office is decided by headers, before any model runs
+
+**§5 requires** that "auto-replies and out-of-office do not count as replies in
+analytics and do not stop the sequence — they reschedule it", and §8 Phase 7
+makes it a Definition of Done.
+
+**Built:** `detectAutoReply` in `src/server/inbox/parse.ts` reads RFC 3834's
+`Auto-Submitted`, plus `X-Autoreply`, `X-Autorespond` and `Precedence`. A
+positive verdict is applied at confidence 1.0 and `reply.classify` is never
+enqueued.
+
+Three reasons, in order of weight:
+
+1. **It is definitive.** `Auto-Submitted: auto-replied` is a machine stating
+   that it is a machine. A language model reading the same message is guessing
+   at something already declared.
+2. **A DoD that depends on a probability is not a DoD.** "Out-of-office
+   reschedules rather than stopping" has to hold every time, and a model that is
+   right 97% of the time ends one sequence in thirty-three by mistake.
+3. **It is free.** An operator sending 200 emails a week collects a great many
+   vacation responders, and none of them should cost a token.
+
+A subject line is a *weak* signal and never decides on its own — a human writing
+"sorry, I was out of office last week" is a reply, and treating it as a
+responder would leave their sequence running. The classifier keeps
+`out_of_office` and `auto_reply` in its label set anyway, for responders that
+omit the headers.
+
+When the model *does* return `out_of_office` below the confidence floor,
+`apply.ts` converts the reschedule into a stop. Guessing "just a responder" and
+being wrong means continuing to mail someone who actually replied; guessing the
+other way costs a follow-up the operator can send by hand.
+
+---
+
+## D35 — A hard bounce suppresses; a soft bounce does not
+
+**§3.2 lists** `hard_bounce` as a suppression reason. §8 Phase 7: "A hard bounce
+suppresses the address and stops every enrolment for it."
+
+**Built:** `detectBounce` reads the SMTP status out of the
+`message/delivery-status` part. `5.x.x` suppresses and calls `stopOnBounce`;
+`4.x.x` writes an `emailEvents` row and nothing else. Three soft bounces to the
+same address within 90 days escalate to a suppression.
+
+The distinction is the difference between two very different facts. A 5.x.x is
+"this mailbox does not exist" — sending again fails again forever, and repeatedly
+trying is exactly what wrecks a domain's reputation. A 4.x.x is "the mailbox is
+full" or "the server was busy", which describes a real person who will read
+their mail on Thursday. Suppressing them would silently delete a live prospect,
+and §3.2's suppression is permanent by design.
+
+A report whose status cannot be read is treated as **soft**. The conservative
+error is retrying a dead address once more; the expensive error is permanently
+blocking a live one.
+
+Bounces have no unique index to collide on, because they are not stored in
+`replies`. The `bounce_detected` activity row carries the provider message id
+and doubles as the idempotency guard — which is why it is written even when
+there is no outbound message to attach the `emailEvents` row to.
+
+---
+
+## D36 — Corrections are logged on `aiGenerations`, not in a new table
+
+**§8 Phase 7** requires that "corrections are logged as training signal".
+
+**Built:** correcting a reply's intent sets `accepted: false`, `edited: true`
+and writes `correctedFrom`/`correctedTo` into the generation's `output`.
+
+Phase 4 already built exactly this mechanism for the personalisation prompt, and
+§6 already reads it: "Track whether the operator edited the output and by how
+much — edit distance over time is the signal for whether the prompt needs a new
+version." A classification is a generation, a correction is an edit, and the
+question being asked of both is identical — *is the active prompt version still
+good enough?* A second table would split one answer across two places and give
+the cost dashboard and the playground different views of the same prompt's
+health.
+
+A reply classified from headers has no generation, so nothing is written.
+Correcting one of those says something about the sender's mail server, not about
+a prompt.
+
+---
+
+## D37 — A correction applies the new intent, but never un-stops a sequence
+
+**Built:** `correctReplyIntent` runs the same `applyIntent` the classifier does,
+so relabelling a reply as `unsubscribe_request` really does suppress the address.
+There is no inverse: relabelling `positive` as `auto_reply` does not resume the
+stopped sequence.
+
+Both halves matter, and they point in opposite directions on purpose.
+
+Applying the correction is what makes the label mean something. A dropdown that
+only edited a word in a table would let an operator mark a reply "unsubscribe
+request" and still leave the address mailable — §3.2 says an unsubscribe in a
+reply is honoured the same as clicking the link, and "the same" has to be
+literal.
+
+Not resuming is the other side of the same care. Resuming a sequence means
+sending a stranger another cold email, and doing that as a *side effect* of
+someone tidying up a label is the one mistake in this system that reaches a real
+person and cannot be taken back. Re-enrolling the lead is one click and is
+unambiguously a decision.
+
+The dropdown says both of these in a footnote, because neither is guessable.
+
+---
+
+## D38 — The `gmail.readonly` scope, and the reconnect it forces
+
+**Phase 5 requested** `gmail.send` only, and said so in a comment: "Reading the
+mailbox is Phase 7's job and asking now for a restricted scope nothing uses
+would be the kind of consent screen that makes an operator close the tab."
+
+**Built:** `MAILBOX_SCOPES` now also requests `gmail.readonly`, and
+`mailboxes.grantedScopes` records what Google actually issued.
+
+Google cannot widen an existing grant retroactively, so **every mailbox
+connected before Phase 7 must be reconnected once**. That cost was accepted when
+Phase 5 chose the narrow scope, and the narrow scope was still right: a first-run
+consent screen asking to read the operator's entire mailbox, for an app that at
+the time could only send, is how a trial ends.
+
+What matters is that the state is *visible*. A send-only mailbox sends perfectly
+and finds no replies — the worst kind of failure, because nothing appears
+broken. So the granted scope is stored rather than assumed, `mailbox.sync` skips
+such a mailbox with a named warning instead of generating a 403 every two
+minutes, and the settings screen shows "Reply detection is off — reconnect to
+turn it on" with the button beside it, per §7's rule that errors say what
+happened and what to do.
+
+`readonly` rather than `modify`: nothing in this system labels, archives or
+deletes anything in the operator's mailbox, and asking for a permission it does
+not exercise is how an app loses both an operator's trust and Google's
+restricted-scope review.

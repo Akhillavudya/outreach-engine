@@ -61,6 +61,13 @@ function buildCommands(): Command[] {
       group: "Go to",
     },
     {
+      id: "inbox",
+      label: "Inbox",
+      hint: "Replies, grouped by what the sender meant",
+      href: "/inbox",
+      group: "Go to",
+    },
+    {
       id: "drafts",
       label: "Drafts",
       hint: "AI drafts and held sequence steps",

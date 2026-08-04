@@ -161,6 +161,17 @@ export const mailboxes = pgTable(
     encryptedAccessToken: text(),
     encryptedRefreshToken: text(),
     tokenExpiresAt: timestamp({ withTimezone: true }),
+    /**
+     * The space-separated scopes Google actually granted, as returned by the
+     * token endpoint.
+     *
+     * Phase 5 asked for `gmail.send` only; Phase 7 also needs `gmail.readonly`,
+     * and Google cannot widen an existing grant retroactively — the operator has
+     * to reconnect once. Storing what was granted lets the app *say* that on the
+     * settings screen, instead of `mailbox.sync` discovering it as a 403 every
+     * two minutes.
+     */
+    grantedScopes: text(),
     /** Gmail History API cursor for delta sync (Phase 7). */
     historyId: text(),
     dailyCap: integer().notNull().default(50),
