@@ -14,6 +14,7 @@ import { messageRenderJob } from "./jobs/message-render";
 import { messageSendJob } from "./jobs/message-send";
 import { mailboxHealthcheckJob } from "./jobs/mailbox-healthcheck";
 import { mailboxSyncJob } from "./jobs/mailbox-sync";
+import { metricsRollupJob } from "./jobs/metrics-rollup";
 import { replyClassifyJob } from "./jobs/reply-classify";
 import { registerJob } from "./jobs/define";
 import { errorFields, logger } from "./log";
@@ -28,12 +29,12 @@ import { QUEUES } from "./queues";
  * Run with `npm run worker`. Deployed as its own always-on service reading the
  * same `DATABASE_URL` as the app.
  *
- * Eleven jobs are registered: §5's `enrollment.tick`, `message.render`,
- * `message.send`, `mailbox.healthcheck`, `mailbox.sync`, `reply.classify` and
- * `webhook.calcom`, plus Phase 8's `calendar.push`, `calendar.sync`,
- * `meeting.brief` and `meeting.tick`. The rest arrive with the phases that need
- * them, and a queue registered here with no producer would be a worker that
- * looks busier than it is.
+ * Twelve jobs are registered: §5's `enrollment.tick`, `message.render`,
+ * `message.send`, `mailbox.healthcheck`, `mailbox.sync`, `reply.classify`,
+ * `webhook.calcom` and `metrics.rollup`, plus Phase 8's `calendar.push`,
+ * `calendar.sync`, `meeting.brief` and `meeting.tick`. The rest arrive with the
+ * phases that need them, and a queue registered here with no producer would be
+ * a worker that looks busier than it is.
  */
 
 /** §5's cron for `mailbox.healthcheck`. */
@@ -75,6 +76,24 @@ const CALENDAR_SYNC_CRON = "*/5 * * * *";
  */
 const MEETING_TICK_CRON = "*/15 * * * *";
 
+/**
+ * §5's cron for `metrics.rollup`.
+ *
+ * §5 specifies `0 3 * * *`, and this is every fifteen minutes — which includes
+ * 03:00, so the nightly rebuild §5 asks for still happens. The extra passes
+ * exist because §7's first metric is "positive replies **this week**", and a
+ * view rebuilt only at 03:00 would answer that question about yesterday every
+ * time the operator asked it on a Friday afternoon. `DECISIONS.md` D44 makes
+ * this view the single source of every attributed number precisely so that the
+ * page cannot contradict itself; the cost of that decision is that the view has
+ * to be current, and this is that cost.
+ *
+ * A refresh is `CONCURRENTLY`, so it never blocks a page load, and on the
+ * Phase 9 bench it is seconds against 100k messages — a duty cycle low enough
+ * that the free tier does not notice (`docs/FREE_TIER.md`).
+ */
+const METRICS_ROLLUP_CRON = "*/15 * * * *";
+
 async function main(): Promise<void> {
   const env = serverEnv();
 
@@ -102,6 +121,7 @@ async function main(): Promise<void> {
   await registerJob(boss, calendarSyncJob);
   await registerJob(boss, meetingBriefJob);
   await registerJob(boss, meetingTickJob);
+  await registerJob(boss, metricsRollupJob);
 
   // Idempotent: pg-boss upserts the schedule by queue name, so a redeploy
   // replaces it rather than accumulating duplicates.
@@ -113,6 +133,7 @@ async function main(): Promise<void> {
   await boss.schedule(QUEUES.enrollmentTick, ENROLLMENT_TICK_CRON, {}, { tz: "UTC" });
   await boss.schedule(QUEUES.calendarSync, CALENDAR_SYNC_CRON, {}, { tz: "UTC" });
   await boss.schedule(QUEUES.meetingTick, MEETING_TICK_CRON, {}, { tz: "UTC" });
+  await boss.schedule(QUEUES.metricsRollup, METRICS_ROLLUP_CRON, {}, { tz: "UTC" });
 
   logger.info("worker started", {
     concurrency: env.WORKER_CONCURRENCY,
@@ -128,6 +149,7 @@ async function main(): Promise<void> {
       QUEUES.calendarSync,
       QUEUES.meetingBrief,
       QUEUES.meetingTick,
+      QUEUES.metricsRollup,
     ],
     nodeEnv: env.NODE_ENV,
   });

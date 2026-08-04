@@ -156,6 +156,27 @@ export async function enqueueMeetingBrief(
 }
 
 /**
+ * Rebuilds the analytics view now — the "Refresh" button on `/analytics`.
+ *
+ * The payload is empty because a materialised view has no per-tenant slice to
+ * refresh; the singleton key is a constant for the same reason. Two operators
+ * in two workspaces pressing Refresh in the same minute produce one rebuild,
+ * which serves both of them.
+ *
+ * @returns The job id, or `null` when a rebuild was already queued — which is
+ *   not a failure and the UI reports as "already refreshing".
+ */
+export async function enqueueMetricsRollup(): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(
+    QUEUES.metricsRollup,
+    {},
+    { ...SEND_OPTIONS, singletonKey: "metrics.rollup" },
+  );
+}
+
+/**
  * Whether the queue is reachable, for `/api/health`.
  *
  * §2 wants health to report "DB + queue + mailbox status"; this is the queue

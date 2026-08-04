@@ -36,6 +36,8 @@ export const QUEUES = {
   meetingBrief: "meeting.brief",
   /** §8 Phase 8, cron. Reminder tasks and post-meeting outcome prompts. */
   meetingTick: "meeting.tick",
+  /** §5 `metrics.rollup`, cron. Rebuilds the analytics materialised view. */
+  metricsRollup: "metrics.rollup",
   /**
    * Where a job goes after its retries are exhausted.
    *
@@ -144,6 +146,18 @@ export type MeetingBriefPayload = z.infer<typeof meetingBriefPayload>;
 export const meetingTickPayload = z.object({}).loose();
 
 export type MeetingTickPayload = z.infer<typeof meetingTickPayload>;
+
+/**
+ * `metrics.rollup` takes no arguments and never will.
+ *
+ * A materialised view is one object spanning every workspace and Postgres
+ * refreshes it whole — there is no per-tenant rollup to ask for. The operator's
+ * "Refresh" button on `/analytics` therefore sends the same empty payload the
+ * cron does, and pg-boss's singleton key collapses the two into one run.
+ */
+export const metricsRollupPayload = z.object({}).loose();
+
+export type MetricsRollupPayload = z.infer<typeof metricsRollupPayload>;
 
 /** `message.render`'s payload — the same shape and the same reasoning as send. */
 export const messageRenderPayload = z.object({

@@ -4,7 +4,13 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { getSession } from "@/server/auth";
 import { scopedDb } from "@/server/db/scoped";
-import { parseLeadQuery, type RawSearchParams } from "@/server/leads/filters";
+import {
+  METRIC_LABELS,
+  isDrilled,
+  parseLeadQuery,
+  type LeadQuery,
+  type RawSearchParams,
+} from "@/server/leads/filters";
 import { getGridContext, listLeadFacets, listLeads } from "@/server/leads/query";
 import { listSavedViews } from "@/server/leads/views";
 
@@ -72,6 +78,10 @@ export default async function LeadsPage({
         </div>
       </header>
 
+      {isDrilled(query) ? (
+        <DrillNotice query={query} total={page.total} campaigns={context.campaigns} />
+      ) : null}
+
       <LeadGrid
         page={page}
         query={query}
@@ -80,5 +90,69 @@ export default async function LeadsPage({
         context={context}
       />
     </main>
+  );
+}
+
+/**
+ * Why this grid is showing what it is showing — §8 Phase 9's drill-through.
+ *
+ * A drilled grid is indistinguishable from a filtered one, and the operator
+ * arrived here by clicking a figure on another page. Without this they would
+ * have to remember which figure, and the only route back would be the browser's
+ * back button. So the banner restates the number in words and offers both exits:
+ * back to the chart, or out to the unfiltered list.
+ */
+function DrillNotice({
+  query,
+  total,
+  campaigns,
+}: {
+  query: LeadQuery;
+  total: number;
+  campaigns: { id: string; name: string }[];
+}): React.JSX.Element {
+  const campaign = campaigns.find((row) => row.id === query.campaign);
+  const parts: string[] = [];
+
+  if (query.campaign) parts.push(campaign ? campaign.name : "one campaign");
+  // Steps are 0-based in the database and 1-based to everyone else. The
+  // operator's sequence builder calls the opener "step 1".
+  if (query.step !== null) parts.push(`step ${query.step + 1}`);
+  if (query.from || query.to) {
+    const verb = query.by === "replied" ? "replied" : "sent";
+    parts.push(
+      query.from && query.to
+        ? `${verb} ${query.from} to ${query.to}`
+        : `${verb} ${query.from ? `from ${query.from}` : `up to ${query.to}`}`,
+    );
+  }
+
+  return (
+    <section
+      aria-label="Why these leads"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+    >
+      <span aria-hidden="true" className="font-mono text-muted-foreground">
+        ↳
+      </span>
+      <p className="text-muted-foreground">
+        <span className="font-mono tabular-nums text-foreground">
+          {total.toLocaleString()}
+        </span>{" "}
+        {total === 1 ? "lead" : "leads"} that{" "}
+        <span className="text-foreground">
+          {METRIC_LABELS[query.metric ?? "contacted"]}
+        </span>
+        {parts.length > 0 ? ` — ${parts.join(", ")}` : null}.
+      </p>
+      <span className="ml-auto flex gap-3">
+        <Link href="/analytics" className="underline underline-offset-2 hover:text-foreground">
+          Back to analytics
+        </Link>
+        <Link href="/leads" className="underline underline-offset-2 hover:text-foreground">
+          Show all leads
+        </Link>
+      </span>
+    </section>
   );
 }

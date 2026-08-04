@@ -81,6 +81,13 @@ function buildCommands(): Command[] {
       href: "/tasks",
       group: "Go to",
     },
+    {
+      id: "analytics",
+      label: "Analytics",
+      hint: "Which sequence step is actually producing replies",
+      href: "/analytics",
+      group: "Go to",
+    },
 
     ...LEAD_STAGES.map((stage) => ({
       id: `stage-${stage}`,

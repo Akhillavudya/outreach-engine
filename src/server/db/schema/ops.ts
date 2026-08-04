@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -75,4 +76,42 @@ export const auditLog = pgTable(
     index("audit_log_entity_idx").on(t.workspaceId, t.entity, t.entityId),
     index("audit_log_user_idx").on(t.userId),
   ],
+);
+
+/**
+ * When each materialised view was last rebuilt — §8 Phase 9's `metrics.rollup`.
+ *
+ * **Why a table.** Postgres records no refresh timestamp for a materialised
+ * view. `pg_class` says whether it holds data, never how old that data is. The
+ * analytics page has to print "as of 03:00" above numbers that are a rollup
+ * behind (see `DECISIONS.md` D44), and a page that cannot say how stale it is
+ * would be a page the operator has to trust blindly.
+ *
+ * **Not workspace-scoped, and it cannot be.** A materialised view is one object
+ * covering every tenant; there is no per-workspace refresh to record. It holds
+ * no tenant data — a view name, a timestamp, a duration and a row count — so
+ * there is nothing here for §0 rule 9 to guard, which is the same reasoning
+ * that keeps `webhookEvents` out of the tenant registry.
+ *
+ * `durationMs` and `rowCount` are kept because Phase 9's Definition of Done is
+ * a time budget ("rollup completes in under 30 seconds on 100k messages"). A
+ * budget nobody measures in production is a budget that quietly stops holding.
+ */
+export const metricsRollups = pgTable(
+  "metrics_rollups",
+  {
+    id: primaryId(),
+    /** The view this row describes, e.g. `mv_message_facts`. */
+    viewName: text().notNull(),
+    /** When the refresh finished. The "as of" the analytics page prints. */
+    refreshedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** How long the refresh took, for the Phase 9 budget above. */
+    durationMs: integer().notNull().default(0),
+    /** Rows in the view afterwards. A sudden collapse is worth noticing. */
+    rowCount: integer().notNull().default(0),
+    ...timestamps,
+  },
+  // One row per view, updated in place. A history would need pruning, and the
+  // only question anyone asks of this table is "how old is what I am reading".
+  (t) => [uniqueIndex("metrics_rollups_view_key").on(t.viewName)],
 );

@@ -24,8 +24,8 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | 6     | Campaigns & sequences              | shipped     |
 | 7     | Inbox sync & reply classification  | shipped     |
 | 8     | Meetings                           | shipped     |
-| 9     | Analytics                          | next        |
-| 10    | See `PLAN.md` §8                   | not started |
+| 9     | Analytics                          | shipped     |
+| 10    | Hardening & launch                 | next        |
 
 ## Requirements
 
@@ -89,6 +89,7 @@ load balancer does not pull the app for a transient hiccup.
 | `npm run db:migrate`       | Apply pending migrations                                 |
 | `npm run db:studio`        | Drizzle Studio                                           |
 | `npm run db:seed`          | Seed one workspace, one user, three tags — and no leads   |
+| `npm run bench:analytics`  | Time the analytics rollup on 100k messages, then clean up |
 
 ## Architecture
 
@@ -273,6 +274,33 @@ opener reads as a pitch, which is why the AI prompt is not given access to it.
   because it has no way of knowing.
 - **A booking that matches no lead is not stored.** The same privacy boundary the
   inbox sync draws — the operator's dentist uses the same Cal.com account.
+
+### Analytics
+
+**Analytics** answers one question the rest of the app cannot: which sequence
+step is actually earning the replies. Every figure is a link to the people behind
+it, and every figure is defined by a query in
+[`docs/metrics.md`](./docs/metrics.md) — if the page and that document ever
+disagree, the document is right.
+
+- **A reply is credited to the last message sent before it**, preferring one in
+  the same thread. So an answer to the third follow-up counts for step 3, not for
+  the opener that started the thread three weeks earlier.
+- **Auto-replies and out-of-office count for nothing.** They are removed before
+  attribution runs, so a lead whose autoresponder fired on Tuesday and who
+  answered properly on Thursday still has their real answer attributed correctly.
+- **Everything is counted in people, not messages**, because a four-step sequence
+  emails one prospect four times.
+- **The numbers come from a materialised view** rebuilt every fifteen minutes, so
+  that no two figures on the page can contradict each other. The page prints how
+  old they are and has a button to rebuild now.
+- **Open rate is last and muted.** Tracking is opt-in per campaign and off by
+  default, so where nothing was tracked the page says "not tracked" rather than
+  `0%` — and even where it was, mail privacy protection fetches the pixel
+  whether or not a human looked.
+- **Weekly cohorts group leads by the week they were first contacted**, and keep
+  them there. That is what makes a sliding reply rate visible instead of smeared
+  across the weeks the follow-ups happened to land in.
 
 ### Rules enforced by tooling, not by memory
 

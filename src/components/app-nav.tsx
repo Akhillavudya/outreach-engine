@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  * a row of the lead table the operator does not see, and the density target is
  * fifty of them on a laptop.
  *
- * Analytics arrives with the phase that builds it — §0 rule 2 — and a nav full
+ * Every link here points at a page that exists — §0 rule 2 — because a nav full
  * of dead links would make the app look broken rather than unfinished.
  */
 
@@ -26,6 +26,9 @@ const LINKS = [
   { href: "/drafts", label: "Drafts" },
   { href: "/tasks", label: "Tasks" },
   { href: "/meetings", label: "Meetings" },
+  // After the working surfaces and before the settings: §1's operator spends
+  // their day in the first six and visits this one on a Friday.
+  { href: "/analytics", label: "Analytics" },
   { href: "/ai/playground", label: "Playground" },
   { href: "/ai/costs", label: "Usage" },
   { href: "/settings", label: "Sending" },
@@ -47,7 +50,20 @@ export function AppNav({ workspaceName }: { workspaceName: string }): React.JSX.
           <span className="hidden sm:inline">{workspaceName}</span>
         </Link>
 
-        <nav aria-label="Sections" className="flex items-center gap-1">
+        {/*
+          The section list is wider than a phone from about eight entries on,
+          and it has ten. `min-w-0` lets this flex child shrink below its
+          content, and `overflow-x-auto` puts the scroll *here* rather than on
+          the document — the global rule is that nothing scrolls the page
+          sideways at 320px, not that every row fits.
+
+          `whitespace-nowrap` on the items, so they slide out of view intact
+          rather than wrapping "Playground" onto two lines.
+        */}
+        <nav
+          aria-label="Sections"
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        >
           {LINKS.map((link) => {
             const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
             return (
@@ -56,7 +72,7 @@ export function AppNav({ workspaceName }: { workspaceName: string }): React.JSX.
                 href={link.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "rounded-md px-2 py-1 text-xs transition-colors",
+                  "shrink-0 rounded-md px-2 py-1 text-xs whitespace-nowrap transition-colors",
                   active
                     ? "bg-secondary text-secondary-foreground"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -68,7 +84,7 @@ export function AppNav({ workspaceName }: { workspaceName: string }): React.JSX.
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <CommandPalette />
           <ThemeToggle />
         </div>

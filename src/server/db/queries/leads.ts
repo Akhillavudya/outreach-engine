@@ -13,6 +13,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -22,7 +23,15 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import type { LeadQuery, SortKey } from "@/server/leads/filters";
 
 import { db } from "../index";
-import { activities, companies, leadTags, leads, tags, users } from "../schema";
+import {
+  activities,
+  companies,
+  leadTags,
+  leads,
+  mvMessageFacts as facts,
+  tags,
+  users,
+} from "../schema";
 
 /**
  * The lead grid's read path — `PLAN.md` §8 Phase 3.
@@ -184,7 +193,86 @@ function buildWhere(
   if (query.until)
     clauses.push(lte(leads.createdAt, new Date(`${query.until}T23:59:59.999Z`)));
 
+  const drill = drillFilter(query);
+  if (drill) clauses.push(drill);
+
   return and(...clauses.filter(Boolean));
+}
+
+/**
+ * Phase 9's drill-through — §8: "Every number drills through to its lead list."
+ *
+ * One `EXISTS` against `mv_message_facts`, correlated on the outer lead row's
+ * own `workspaceId`. That correlation is the tenancy guarantee: the subquery
+ * can only ever see facts belonging to the lead it hangs off, and the lead is
+ * scoped once at the top of {@link buildWhere}. It is also why the fact view
+ * needs no scope parameter of its own here.
+ *
+ * **Why the same view the number came from.** The alternative — recomputing
+ * "replied to step 3" from `messages` and `replies` — would be a second
+ * implementation of the attribution rule in `DECISIONS.md` D45, and the first
+ * time the two drifted the operator would click a number saying 9 and land on
+ * a list of 7 with no way to tell which was lying.
+ *
+ * Returns undefined when no drill parameter is set, which is every ordinary
+ * visit to `/leads`.
+ */
+function drillFilter(query: LeadQuery): SQL | undefined {
+  const engaged =
+    query.metric !== null || query.campaign !== null || query.step !== null;
+  if (!engaged) return undefined;
+
+  const conditions: (SQL | undefined)[] = [
+    eq(facts.leadId, leads.id),
+    eq(facts.workspaceId, leads.workspaceId),
+  ];
+
+  if (query.campaign) conditions.push(eq(facts.campaignId, query.campaign));
+  if (query.step !== null) conditions.push(eq(facts.stepIndex, query.step));
+
+  // `contacted` is the default because a campaign or step on its own means
+  // "leads this reached", and that is what the number beside it counted.
+  switch (query.metric ?? "contacted") {
+    case "contacted":
+      break;
+    case "opened":
+      conditions.push(isNotNull(facts.openedAt));
+      break;
+    case "replied":
+      conditions.push(isNotNull(facts.repliedAt));
+      break;
+    case "positive":
+      conditions.push(eq(facts.isPositive, true));
+      break;
+    case "meeting":
+      conditions.push(isNotNull(facts.meetingId));
+      conditions.push(ne(facts.meetingStatus, "cancelled"));
+      break;
+    case "bounced":
+      conditions.push(isNotNull(facts.bouncedAt));
+      break;
+  }
+
+  if (query.by === "replied") {
+    // Reply-anchored: the bounds describe when the answer landed. The tiles on
+    // `/analytics` that count arrivals link this way.
+    if (query.from)
+      conditions.push(gte(facts.repliedAt, new Date(`${query.from}T00:00:00Z`)));
+    if (query.to)
+      conditions.push(lte(facts.repliedAt, new Date(`${query.to}T23:59:59.999Z`)));
+  } else {
+    // Send-anchored, against the stored `date` column — no timezone arithmetic,
+    // and the same comparison the step and cohort tables make.
+    if (query.from) conditions.push(gte(facts.sentDay, query.from));
+    if (query.to) conditions.push(lte(facts.sentDay, query.to));
+  }
+
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(facts)
+      .where(and(...conditions.filter(Boolean))),
+  );
 }
 
 /** The `tags` array on each row, as json so one query returns everything. */

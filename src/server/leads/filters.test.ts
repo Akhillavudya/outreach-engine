@@ -4,8 +4,10 @@ import {
   DEFAULT_PAGE_SIZE,
   EMPTY_QUERY,
   activeFilterCount,
+  drillHref,
   fromSavedViewQuery,
   hasActiveFilters,
+  isDrilled,
   leadQuerySchema,
   leadQueryToHref,
   leadQueryToSearchParams,
@@ -218,5 +220,81 @@ describe("filter counting", () => {
 
   it("counts each distinct filter once", () => {
     expect(activeFilterCount(query({ q: "x", stage: ["new"], dnc: true }))).toBe(3);
+  });
+
+  it("counts a whole drill as one filter", () => {
+    // Four parameters, but the operator made one gesture: they clicked a
+    // number on /analytics.
+    const drilled = query({
+      metric: "positive",
+      campaign: "8f1c6a44-2f0e-4c5d-9f52-9b6a1f4b7e10",
+      step: 2,
+      from: "2026-08-01",
+      to: "2026-08-07",
+    });
+    expect(activeFilterCount(drilled)).toBe(1);
+    expect(hasActiveFilters(drilled)).toBe(true);
+  });
+});
+
+/**
+ * Phase 9's drill-through — §8: "Every number drills through to its lead list."
+ *
+ * The property that matters is that a link built from a figure on `/analytics`
+ * parses back into the same filter on arrival. If it does not, the operator
+ * clicks a number saying 9 and lands on a list of some other size, with nothing
+ * on screen to say which one is wrong.
+ */
+describe("drill-through", () => {
+  const campaignId = "8f1c6a44-2f0e-4c5d-9f52-9b6a1f4b7e10";
+
+  function parseHref(href: string): LeadQuery {
+    const search = new URL(href, "https://example.test").searchParams;
+    return parseLeadQuery(Object.fromEntries(search.entries()));
+  }
+
+  it("round-trips a step-level drill", () => {
+    const href = drillHref({
+      metric: "replied",
+      campaignId,
+      stepIndex: 2,
+      from: "2026-08-01",
+      to: "2026-08-07",
+    });
+
+    const parsed = parseHref(href);
+    expect(parsed.metric).toBe("replied");
+    expect(parsed.campaign).toBe(campaignId);
+    expect(parsed.step).toBe(2);
+    expect(parsed.from).toBe("2026-08-01");
+    expect(parsed.to).toBe("2026-08-07");
+    expect(parsed.by).toBe("sent");
+    expect(isDrilled(parsed)).toBe(true);
+  });
+
+  it("keeps the reply anchor, because the two count different sets", () => {
+    const parsed = parseHref(
+      drillHref({ metric: "positive", by: "replied", from: "2026-08-03" }),
+    );
+    expect(parsed.by).toBe("replied");
+  });
+
+  it("carries the segment through so the list matches the number", () => {
+    const tag = "3d0b7e2c-51a4-4a1f-9c33-2b6d7c8e9f01";
+    expect(parseHref(drillHref({ metric: "contacted", tag: [tag] })).tag).toEqual([tag]);
+  });
+
+  it("leaves step 0 in the URL — it is the opener, not an absent filter", () => {
+    // `if (query.step)` would drop this. Step 0 is the first email in every
+    // sequence and the one most worth drilling into.
+    const parsed = parseHref(drillHref({ metric: "contacted", stepIndex: 0 }));
+    expect(parsed.step).toBe(0);
+    expect(isDrilled(parsed)).toBe(true);
+  });
+
+  it("ignores a drill nobody asked for", () => {
+    expect(isDrilled(EMPTY_QUERY)).toBe(false);
+    expect(parseLeadQuery({ metric: "banana" }).metric).toBeNull();
+    expect(parseLeadQuery({ step: "-4" }).step).toBeNull();
   });
 });

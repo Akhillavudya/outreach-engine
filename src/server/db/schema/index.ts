@@ -16,3 +16,6 @@ export * from "./ai";
 export * from "./messaging";
 export * from "./meetings";
 export * from "./ops";
+// Last, because it is a view over everything above rather than a table of its
+// own — see the module header for why drizzle-kit does not manage it.
+export * from "./analytics";

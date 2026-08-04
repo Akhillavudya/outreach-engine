@@ -1019,3 +1019,123 @@ restriction is structural rather than instructional, in the same spirit as
 The link is built per *message* rather than per campaign, because the signed
 `metadata[ref]` inside it names one lead — which is what lets a booking made from
 a personal address still resolve to the right prospect.
+
+---
+
+## D44 — One materialised view is the source of every attributed number
+
+**`PLAN.md` §8 Phase 9 says:** "Materialised views for the funnel." §5 schedules
+`metrics.rollup` on `0 3 * * *`.
+
+**Built:** one view, `mv_message_facts`, refreshed every fifteen minutes.
+
+The obvious reading of a nightly rollup is that the fast-moving headline numbers
+are queried live and only the expensive attribution comes from the view. That
+was the first design and it is wrong, for a reason that only shows up once the
+page exists: the same word then has two implementations. "Replied" computed live
+from `replies` and "replied" computed from the view's attribution rule are
+different sets — the live one counts a reply the view has not attributed to any
+step, and the view's one excludes an out-of-office the live query would have to
+remember to exclude. Two implementations of one word drift, and when they drift
+the operator gets a headline of 12 above a step table summing to 9 with nothing
+on screen to say which is true.
+
+So the rule is mechanical instead. **Anything attributed to a sent message is
+read from the view.** **Anything that is a plain row count of a thing that can
+exist without a send — leads added, meetings booked — is counted live on its own
+table**, because a lead can be imported and never emailed and a call can be
+booked from a link shared by hand, and a number that hid those would be wrong in
+the other direction.
+
+The cost of one source is that the view has to be current, which is why the cron
+is `*/15 * * * *` rather than §5's `0 3 * * *`. That schedule *includes* 03:00,
+so the nightly rebuild §5 asks for still happens; the extra passes exist because
+§7's first metric is "positive replies **this week**" and a view rebuilt only at
+03:00 answers that question about yesterday every time it is asked on a Friday
+afternoon. Each pass is `REFRESH ... CONCURRENTLY`, so no page load ever blocks
+behind one, and the Phase 9 bench puts it at 1.8 seconds against 100k messages —
+a duty cycle of roughly 0.2%, which the free tier does not notice.
+
+What remains is that the page can be up to fifteen minutes behind, and that is
+made visible rather than hidden: every screen prints "counted as of" with the
+last refresh, and offers a button that enqueues another.
+
+---
+
+## D45 — A reply belongs to the last message sent before it
+
+**`PLAN.md` §8 Phase 9 says:** "step-level breakdown showing which sequence step
+actually produces replies."
+
+**Built:** a reply is attributed to the newest send to that lead at or before it
+arrived, preferring one in the same provider thread. Ties break on message id.
+
+Nothing in a reply names the step it answers. Gmail gives a thread, and a thread
+usually contains one campaign's whole sequence, so the thread alone cannot pick
+between step 1 and step 3. Recency can, and "the last thing they saw before they
+wrote back" is also what actually happened.
+
+The thread preference sits *above* recency rather than replacing it because of
+one real case: a lead enrolled in two campaigns at once can receive a message
+from the other one between the send and the answer. Ordering on recency alone
+would credit the interloper. Ordering on thread alone would fail whenever the
+thread is unknown, which it is for any reply the sync matched by address.
+
+Auto-replies and out-of-office are removed *before* attribution runs, not
+filtered out afterwards. §5 requires they not count, and doing it early means a
+lead whose autoresponder fired on Tuesday and who answered properly on Thursday
+has their real answer attributed to the right step — filtering downstream would
+have let the autoresponder consume the attribution slot.
+
+Ties break deterministically because the alternative is a number that changes
+between two refreshes of unchanged data, which is the fastest way to make an
+operator stop trusting a page.
+
+---
+
+## D46 — Drill-through extends the lead grid rather than building a second one
+
+**`PLAN.md` §8 Phase 9 says:** "Every number drills through to its lead list."
+
+**Built:** five parameters on the existing `/leads` query — `campaign`, `step`,
+`metric`, `by`, and an event date range — resolved by one `EXISTS` against
+`mv_message_facts`.
+
+The alternative was a dedicated results page per metric. It would have been
+easier to write and worse to use: the operator who has just found that step 3
+produced nine replies wants to tag those nine, enrol them somewhere, or open one
+— and all three of those already exist on the grid. A second list would have to
+grow its own bulk actions, its own saved views, its own keyboard handling, and
+would still be a different table to learn.
+
+The `EXISTS` reads the same view the number came from. Recomputing "replied to
+step 3" from `messages` and `replies` would be a second implementation of D45's
+attribution rule, and the first time the two drifted the operator would click a
+9 and land on a list of 7.
+
+`by` exists because the page dates some metrics by the send and others by the
+arrival, and a link that dropped the distinction would land on a list whose size
+did not match the figure that was clicked.
+
+---
+
+## D47 — Open rate names its own denominator
+
+**`PLAN.md` §7 says:** "Open rate appears last, in muted text, labelled as
+unreliable due to mail privacy protection." §3.2 makes tracking opt-in per
+campaign.
+
+**Built:** the denominator is sends whose campaign had tracking on, not all
+sends; and where that is zero the page prints "not tracked" instead of a
+percentage.
+
+Two failures avoided. Dividing opens by *every* send understates the rate by
+however much of the range was untracked, which on the default configuration —
+tracking off — is all of it. And rendering `0%` where nothing was tracked reads
+as "nobody opened anything", which is a claim the system is in no position to
+make.
+
+The numerator is restricted to the same trackable set as the denominator. Without
+that, a send whose campaign later switched tracking off keeps its recorded open
+and the rate can exceed 100% — the kind of number that makes an operator
+distrust the entire page rather than the one row it appears in.

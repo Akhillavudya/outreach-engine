@@ -56,6 +56,45 @@ export type EmailStatus = (typeof EMAIL_STATUSES)[number];
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 /**
+ * Phase 9's drill-through — §8: "Every number drills through to its lead list."
+ *
+ * These four filters (with `by`, below) are what turns a figure on `/analytics`
+ * into the people behind it. They are part of the *grid's* query rather than a
+ * second lead list of their own (`DECISIONS.md` D46), so the operator arrives
+ * somewhere they already know how to use: saved views, bulk actions, enrolment
+ * and the command palette all still work on the drilled-down set.
+ *
+ * Each value names a column on `mv_message_facts`, so a drilled list is
+ * produced by the same view the number was, and the two cannot disagree.
+ */
+export const LEAD_METRICS = [
+  /** Received at least one send. */
+  "contacted",
+  "opened",
+  /** Replied — auto-replies and out-of-office excluded, as everywhere. */
+  "replied",
+  "positive",
+  /** Booked a meeting that was not later cancelled. */
+  "meeting",
+  "bounced",
+] as const;
+
+export type LeadMetric = (typeof LEAD_METRICS)[number];
+
+/**
+ * Which timestamp `from`/`to` apply to.
+ *
+ * The analytics page dates a metric either by when the message went out or by
+ * when the answer arrived, and both are legitimate — see the header of
+ * `src/server/db/queries/analytics.ts`. A drill link that dropped the
+ * distinction would land the operator on a list whose size did not match the
+ * number they clicked.
+ */
+export const LEAD_METRIC_ANCHORS = ["sent", "replied"] as const;
+
+export type LeadMetricAnchor = (typeof LEAD_METRIC_ANCHORS)[number];
+
+/**
  * Columns the grid may sort by.
  *
  * A closed list, not a column name passed through. `sort` arrives from the URL,
@@ -118,6 +157,24 @@ export const leadQuerySchema = z.object({
   /** Inclusive bounds on `createdAt`, as `YYYY-MM-DD` in UTC. */
   since: z.iso.date().nullable().default(null),
   until: z.iso.date().nullable().default(null),
+
+  // --- Phase 9 drill-through. See LEAD_METRICS above. ---
+  /** Only leads this campaign has sent to. */
+  campaign: z.uuid().nullable().default(null),
+  /** Only leads that campaign reached at this sequence step. 0-based, as stored. */
+  step: z.coerce.number().int().min(0).max(999).nullable().default(null),
+  /** What has to have happened to the lead. Null means the fact filter is off. */
+  metric: z.enum(LEAD_METRICS).nullable().default(null),
+  by: z.enum(LEAD_METRIC_ANCHORS).default("sent"),
+  /**
+   * Inclusive bounds on the event, as `YYYY-MM-DD` in UTC.
+   *
+   * Deliberately separate from `since`/`until`, which bound when the *lead* was
+   * added. "Imported in July" and "emailed in July" are different questions and
+   * a shared pair of dates could only answer one of them.
+   */
+  from: z.iso.date().nullable().default(null),
+  to: z.iso.date().nullable().default(null),
   sort: z.enum(SORT_KEYS).default("created"),
   dir: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
@@ -154,6 +211,14 @@ const PARAM = {
   hasEmail: "email",
   since: "since",
   until: "until",
+  // These five match the analytics page's own parameter names, so a drill link
+  // is close to a passthrough of the window the operator was already looking at.
+  campaign: "campaign",
+  step: "step",
+  metric: "metric",
+  by: "by",
+  from: "from",
+  to: "to",
   sort: "sort",
   dir: "dir",
   page: "page",
@@ -211,6 +276,12 @@ export function parseLeadQuery(params: RawSearchParams): LeadQuery {
     hasEmail: tristate(params[PARAM.hasEmail]),
     since: first(params[PARAM.since]) ?? null,
     until: first(params[PARAM.until]) ?? null,
+    campaign: first(params[PARAM.campaign]) ?? null,
+    step: first(params[PARAM.step]) ?? null,
+    metric: first(params[PARAM.metric]) ?? null,
+    by: first(params[PARAM.by]),
+    from: first(params[PARAM.from]) ?? null,
+    to: first(params[PARAM.to]) ?? null,
     sort: first(params[PARAM.sort]),
     dir: first(params[PARAM.dir]),
     page: first(params[PARAM.page]) ?? 1,
@@ -258,6 +329,14 @@ export function leadQueryToSearchParams(query: LeadQuery): URLSearchParams {
   if (query.hasEmail !== null) set(PARAM.hasEmail, query.hasEmail ? "has" : "none");
   if (query.since) set(PARAM.since, query.since);
   if (query.until) set(PARAM.until, query.until);
+  if (query.campaign) set(PARAM.campaign, query.campaign);
+  if (query.step !== null) set(PARAM.step, String(query.step));
+  if (query.metric) set(PARAM.metric, query.metric);
+  // Only meaningful alongside a metric, and only worth writing when it is not
+  // the default — otherwise every drill link would carry `&by=sent`.
+  if (query.metric && query.by !== EMPTY_QUERY.by) set(PARAM.by, query.by);
+  if (query.from) set(PARAM.from, query.from);
+  if (query.to) set(PARAM.to, query.to);
   if (query.sort !== EMPTY_QUERY.sort) set(PARAM.sort, query.sort);
   if (query.dir !== EMPTY_QUERY.dir) set(PARAM.dir, query.dir);
   if (query.page !== 1) set(PARAM.page, String(query.page));
@@ -293,8 +372,21 @@ export function hasActiveFilters(query: LeadQuery): boolean {
     query.dnc !== null ||
     query.hasEmail !== null ||
     query.since !== null ||
-    query.until !== null
+    query.until !== null ||
+    isDrilled(query)
   );
+}
+
+/**
+ * Whether the grid is showing the leads behind an analytics number.
+ *
+ * The page uses this to explain itself. A drilled grid looks identical to a
+ * filtered one, and an operator who arrived by clicking a figure needs to be
+ * told which figure — otherwise the only way back out is the browser's back
+ * button, and the only way to understand the list is to remember.
+ */
+export function isDrilled(query: LeadQuery): boolean {
+  return query.metric !== null || query.campaign !== null || query.step !== null;
 }
 
 /** How many filters are on, for the "3 filters" badge on narrow screens. */
@@ -311,8 +403,55 @@ export function activeFilterCount(query: LeadQuery): number {
     query.dnc !== null,
     query.hasEmail !== null,
     query.since !== null || query.until !== null,
+    // One drill counts as one filter however many parameters express it: the
+    // operator made a single gesture — they clicked a number.
+    isDrilled(query),
   ].filter(Boolean).length;
 }
+
+/** What a drill-through link is made of. Every field is optional but `metric`. */
+export interface Drill {
+  metric: LeadMetric;
+  /** Which timestamp `from`/`to` bound. Defaults to the send. */
+  by?: LeadMetricAnchor;
+  campaignId?: string | null;
+  /** 0-based, as stored on `sequenceSteps` and in the fact view. */
+  stepIndex?: number | null;
+  from?: string | null;
+  to?: string | null;
+  /** The analytics segment, carried through so the list matches the number. */
+  tag?: readonly string[];
+}
+
+/**
+ * The `/leads` URL behind a number on `/analytics` — §8 Phase 9.
+ *
+ * Built through the schema rather than by string concatenation so a drill link
+ * is parsed by exactly the rules that will parse it back on arrival. A link
+ * this function cannot express is a filter the grid could not have applied.
+ */
+export function drillHref(drill: Drill): string {
+  const query = leadQuerySchema.parse({
+    campaign: drill.campaignId ?? null,
+    step: drill.stepIndex ?? null,
+    metric: drill.metric,
+    by: drill.by ?? "sent",
+    from: drill.from ?? null,
+    to: drill.to ?? null,
+    tag: drill.tag ? [...drill.tag] : [],
+  });
+  return leadQueryToHref(query);
+}
+
+/** Plain-language labels for the chip the grid shows above a drilled list. */
+export const METRIC_LABELS: Record<LeadMetric, string> = {
+  contacted: "were contacted",
+  opened: "opened a message",
+  replied: "replied",
+  positive: "replied positively",
+  meeting: "booked a meeting",
+  bounced: "bounced",
+};
 
 /**
  * Compares two queries ignoring pagination, so the views bar can highlight the
