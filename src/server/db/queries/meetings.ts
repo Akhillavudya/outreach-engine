@@ -1,6 +1,18 @@
 import "server-only";
 
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { db } from "../index";
 import { companies, leads, mailboxes, meetings } from "../schema";
@@ -144,7 +156,24 @@ export function upcomingMeetings(
     .limit(limit);
 }
 
-/** Everything behind us, newest first — including what was cancelled. */
+/**
+ * Everything behind us, newest first — including what was cancelled.
+ *
+ * "Past" is two different things joined by `or`, which is why this is not simply
+ * the inverse of {@link upcomingMeetings}: a call whose end time has passed, and
+ * a call that will never happen regardless of its time. A booking cancelled for
+ * next Tuesday belongs on this list today, because what the operator needs from
+ * it — "did I do anything about this?" — is the past-tense question.
+ *
+ * **Composed from operators rather than a raw `sql` template.** The condition was
+ * originally one `sql` fragment with the `Date` interpolated into it, and every
+ * load of `/meetings` threw `The "string" argument must be of type string ...
+ * Received an instance of Date`. A parameter inside a raw fragment carries no
+ * column, so Drizzle has no mapper to run and hands the `Date` to the driver
+ * untouched; `lt(meetings.endAt, now)` knows the column is a timestamp and
+ * encodes it. Nothing here needed raw SQL — the fragment was never expressing
+ * anything the operators could not.
+ */
 export function pastMeetings(
   workspaceId: string,
   now: Date,
@@ -158,7 +187,10 @@ export function pastMeetings(
     .where(
       and(
         eq(meetings.workspaceId, workspaceId),
-        sql`(${meetings.endAt} < ${now} or ${meetings.status} in ('cancelled', 'no_show', 'completed'))`,
+        or(
+          lt(meetings.endAt, now),
+          inArray(meetings.status, ["cancelled", "no_show", "completed"]),
+        ),
       ),
     )
     .orderBy(desc(meetings.startAt))

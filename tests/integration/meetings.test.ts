@@ -10,6 +10,7 @@ import {
 } from "@/server/clients/calcom";
 import { signLinkToken } from "@/server/crypto/links";
 import { db } from "@/server/db";
+import { pastMeetings, upcomingMeetings } from "@/server/db/queries/meetings";
 import {
   CALCOM_PROVIDER,
   claimWebhookEvent,
@@ -54,10 +55,7 @@ let uid: string;
  * Helpers
  * ---------------------------------------------------------------------- */
 
-function bookingBody(
-  trigger: string,
-  overrides: Record<string, unknown> = {},
-): string {
+function bookingBody(trigger: string, overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     triggerEvent: trigger,
     createdAt: NOW.toISOString(),
@@ -405,7 +403,13 @@ describe("bookings that belong to nobody", () => {
 
   it("records a cancellation for a booking it never saw", async () => {
     const outcome = await applyCalcomEvent(data, {
-      event: { kind: "cancelled", trigger: "BOOKING_CANCELLED", uid, reason: null, ref: null },
+      event: {
+        kind: "cancelled",
+        trigger: "BOOKING_CANCELLED",
+        uid,
+        reason: null,
+        ref: null,
+      },
       now: NOW,
     });
     expect(outcome.kind).toBe("unknown_booking");
@@ -539,5 +543,67 @@ describe("the booking link", () => {
     expect(outcome.kind).toBe("applied");
     if (outcome.kind !== "applied") return;
     expect(outcome.meeting.leadId).toBe(lead.id);
+  });
+});
+
+/**
+ * The two queries `/meetings` is built from.
+ *
+ * These exist because the page crashed on every load and no test noticed:
+ * `pastMeetings` interpolated a JS `Date` into a raw `sql` template, which
+ * postgres.js refuses to bind. Every assertion in this file went through
+ * `applyCalcomEvent` and `scopedDb`, so the whole suite passed against a screen
+ * that could not open.
+ *
+ * The lesson is narrower than "test the page": a query the UI is the only caller
+ * of is a query with no coverage. So these call the exported functions directly,
+ * with a real `Date`, which is the argument that broke.
+ */
+describe("the meetings page queries", () => {
+  it("runs with a real Date rather than throwing on an unbound parameter", async () => {
+    // The regression itself. An empty workspace is enough — the failure was in
+    // serialising the parameter, so it happened before any row was considered.
+    await expect(pastMeetings(fixture.workspaceId, NOW)).resolves.toEqual([]);
+    await expect(upcomingMeetings(fixture.workspaceId, NOW)).resolves.toEqual([]);
+  });
+
+  it("puts a live future booking in upcoming and nowhere else", async () => {
+    await deliver(bookingBody("BOOKING_CREATED"));
+
+    expect(await upcomingMeetings(fixture.workspaceId, NOW)).toHaveLength(1);
+    expect(await pastMeetings(fixture.workspaceId, NOW)).toHaveLength(0);
+  });
+
+  it("moves a cancelled booking to past even though its time has not come", async () => {
+    // This is the `or` branch, and the reason "past" is not simply the inverse
+    // of "upcoming": a call cancelled for next Tuesday is the operator's
+    // past-tense problem today.
+    await deliver(bookingBody("BOOKING_CREATED"));
+    await deliver(bookingBody("BOOKING_CANCELLED"));
+
+    expect(await upcomingMeetings(fixture.workspaceId, NOW)).toHaveLength(0);
+    expect(await pastMeetings(fixture.workspaceId, NOW)).toHaveLength(1);
+  });
+
+  it("puts a call whose end time has passed in past", async () => {
+    await deliver(
+      bookingBody("BOOKING_CREATED", {
+        startTime: "2026-08-01T13:00:00.000Z",
+        endTime: "2026-08-01T13:30:00.000Z",
+      }),
+    );
+
+    expect(await pastMeetings(fixture.workspaceId, NOW)).toHaveLength(1);
+    expect(await upcomingMeetings(fixture.workspaceId, NOW)).toHaveLength(0);
+  });
+
+  it("joins the lead and company the page renders beside each booking", async () => {
+    await deliver(bookingBody("BOOKING_CREATED"));
+
+    const [row] = await upcomingMeetings(fixture.workspaceId, NOW);
+    // `MeetingsPage` reads exactly these to build its title line, and an inner
+    // join that lost the lead would render "Unnamed lead" rather than fail.
+    expect(row?.leadId).toBe(fixture.ids.leads);
+    expect(row?.leadFirstName).not.toBeNull();
   });
 });
