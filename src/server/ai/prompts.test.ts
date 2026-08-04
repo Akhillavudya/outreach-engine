@@ -83,8 +83,8 @@ describe("renderTemplate", () => {
 
   it("does not substitute a value that itself looks like a placeholder", () => {
     // A lead whose notes contain "{{company}}" must not cause a second pass.
-    expect(
-      renderTemplate("{{brief}}", declared, { brief: "{{firstName}}" }),
-    ).toBe("{{firstName}}");
+    expect(renderTemplate("{{brief}}", declared, { brief: "{{firstName}}" })).toBe(
+      "{{firstName}}",
+    );
   });
 });

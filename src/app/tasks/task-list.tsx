@@ -135,7 +135,13 @@ export function TaskList({ tasks }: { tasks: TaskView[] }): React.JSX.Element {
   );
 }
 
-function TaskGroup({ group, rows }: { group: Group; rows: TaskView[] }): React.JSX.Element {
+function TaskGroup({
+  group,
+  rows,
+}: {
+  group: Group;
+  rows: TaskView[];
+}): React.JSX.Element {
   const headingId = useId();
   const manual = MANUAL_TYPES.has(group.type);
 
@@ -191,7 +197,9 @@ function ManualTask({ task }: { task: TaskView }): React.JSX.Element {
   }
 
   function run(
-    action: () => Promise<{ ok: true; data: { message: string } } | { ok: false; error: string }>,
+    action: () => Promise<
+      { ok: true; data: { message: string } } | { ok: false; error: string }
+    >,
   ): void {
     setStatus(null);
     setError(null);
@@ -251,7 +259,12 @@ function ManualTask({ task }: { task: TaskView }): React.JSX.Element {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" disabled={body.length === 0} onClick={copy}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={body.length === 0}
+          onClick={copy}
+        >
           Copy message
         </Button>
 
@@ -360,7 +373,13 @@ function SimpleTask({ task }: { task: TaskView }): React.JSX.Element {
             {destination.label}
           </Link>
         ) : null}
-        <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={complete}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={pending}
+          onClick={complete}
+        >
           Done
         </Button>
       </div>

@@ -107,7 +107,11 @@ export async function setCampaignStatusAction(
   if (!parsed.success) return { ok: false, error: "Invalid request." };
 
   const data = await scoped();
-  const result = await setCampaignStatus(data, parsed.data.campaignId, parsed.data.status);
+  const result = await setCampaignStatus(
+    data,
+    parsed.data.campaignId,
+    parsed.data.status,
+  );
   if (!result.ok) return { ok: false, error: result.message };
 
   revalidatePath(`${CAMPAIGNS_PATH}/${parsed.data.campaignId}`);
@@ -141,9 +145,7 @@ const stepSchema = z.object({
 export async function addStepAction(
   input: { campaignId: string } & z.infer<typeof stepSchema>,
 ): Promise<ActionResult<{ stepId: string }>> {
-  const parsed = stepSchema
-    .extend({ campaignId: z.uuid() })
-    .safeParse(input);
+  const parsed = stepSchema.extend({ campaignId: z.uuid() }).safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid request." };
   }
@@ -244,7 +246,11 @@ export async function enrollmentAction(
   if (!parsed.success) return { ok: false, error: "Invalid request." };
 
   const data = await scoped();
-  const result = await actOnEnrollment(data, parsed.data.enrollmentId, parsed.data.action);
+  const result = await actOnEnrollment(
+    data,
+    parsed.data.enrollmentId,
+    parsed.data.action,
+  );
   if (!result.ok) return { ok: false, error: result.message };
 
   revalidatePath(CAMPAIGNS_PATH);

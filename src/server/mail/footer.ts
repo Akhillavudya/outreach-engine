@@ -39,7 +39,9 @@ export class FooterError extends Error {
  *   Called before the message is rendered so the operator sees "set your
  *   postal address" rather than a mysteriously skipped send.
  */
-export function assertFooterReady(postalAddress: string | null | undefined): asserts postalAddress is string {
+export function assertFooterReady(
+  postalAddress: string | null | undefined,
+): asserts postalAddress is string {
   if (!postalAddress || postalAddress.trim().length === 0) {
     throw new FooterError(
       "This workspace has no postal address. Every outbound email must carry one (§3.2) — add it in Settings before sending.",

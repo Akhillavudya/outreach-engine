@@ -57,10 +57,7 @@ export default async function MeetingsPage(): Promise<React.JSX.Element> {
         </p>
       )}
 
-      <MeetingList
-        upcoming={upcoming.map(toView)}
-        past={past.map(toView)}
-      />
+      <MeetingList upcoming={upcoming.map(toView)} past={past.map(toView)} />
     </main>
   );
 }

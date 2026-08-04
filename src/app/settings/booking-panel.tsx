@@ -134,9 +134,9 @@ export function BookingPanel({
           </Button>
         </div>
         <p className="max-w-prose text-xs text-muted-foreground">
-          In Cal.com: Settings → Developer → Webhooks → New. Subscribe to booking
-          created, rescheduled and cancelled. Treat this URL as a password — anyone
-          holding it can post bookings into this workspace.
+          In Cal.com: Settings → Developer → Webhooks → New. Subscribe to booking created,
+          rescheduled and cancelled. Treat this URL as a password — anyone holding it can
+          post bookings into this workspace.
         </p>
 
         {webhookConfigured ? null : (

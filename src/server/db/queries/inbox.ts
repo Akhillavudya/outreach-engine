@@ -3,7 +3,15 @@ import "server-only";
 import { and, count, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 
 import { db } from "../index";
-import { campaigns, emailEvents, enrollments, leads, mailboxes, messages, replies } from "../schema";
+import {
+  campaigns,
+  emailEvents,
+  enrollments,
+  leads,
+  mailboxes,
+  messages,
+  replies,
+} from "../schema";
 
 /**
  * Reads for `mailbox.sync` and `/inbox` — `PLAN.md` §2 permits raw SQL "in

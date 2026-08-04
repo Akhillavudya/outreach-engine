@@ -61,8 +61,14 @@ describe("getProfile", () => {
 describe("listHistory", () => {
   const page = {
     history: [
-      { id: "1", messagesAdded: [{ message: { id: "m1", threadId: "t1", labelIds: ["INBOX"] } }] },
-      { id: "2", messagesAdded: [{ message: { id: "m2", threadId: "t2", labelIds: ["SENT"] } }] },
+      {
+        id: "1",
+        messagesAdded: [{ message: { id: "m1", threadId: "t1", labelIds: ["INBOX"] } }],
+      },
+      {
+        id: "2",
+        messagesAdded: [{ message: { id: "m2", threadId: "t2", labelIds: ["SENT"] } }],
+      },
     ],
     historyId: "1000",
     nextPageToken: "next",
@@ -80,8 +86,14 @@ describe("listHistory", () => {
   it("de-duplicates a message Gmail reports in two history records", async () => {
     const { gmail } = client({
       history: [
-        { id: "1", messagesAdded: [{ message: { id: "m1", threadId: "t1", labelIds: [] } }] },
-        { id: "2", messagesAdded: [{ message: { id: "m1", threadId: "t1", labelIds: [] } }] },
+        {
+          id: "1",
+          messagesAdded: [{ message: { id: "m1", threadId: "t1", labelIds: [] } }],
+        },
+        {
+          id: "2",
+          messagesAdded: [{ message: { id: "m1", threadId: "t1", labelIds: [] } }],
+        },
       ],
       historyId: "1000",
     });
@@ -176,7 +188,9 @@ describe("getMessage", () => {
     // A message deleted between the history page and the fetch is routine. If
     // this mapped to `history_expired` it would trigger a seven-day re-sync.
     const { gmail } = client(httpFailure(404));
-    const error = await gmail.getMessage({ accessToken, id: "gone" }).catch((e: unknown) => e);
+    const error = await gmail
+      .getMessage({ accessToken, id: "gone" })
+      .catch((e: unknown) => e);
 
     expect((error as GmailError).kind).toBe("not_found");
   });
@@ -185,7 +199,10 @@ describe("getMessage", () => {
 describe("error mapping", () => {
   it("names the missing scope on a 403", async () => {
     const { gmail } = client(
-      httpFailure(403, '{"error":{"code":403,"message":"Request had insufficient authentication scopes."}}'),
+      httpFailure(
+        403,
+        '{"error":{"code":403,"message":"Request had insufficient authentication scopes."}}',
+      ),
     );
     const error = await gmail.getProfile({ accessToken }).catch((e: unknown) => e);
 
@@ -210,7 +227,10 @@ describe("error mapping", () => {
 describe("listMessages", () => {
   it("returns ids for the re-sync fallback and tolerates an empty result", async () => {
     const { gmail, calls } = client({ resultSizeEstimate: 0 });
-    const result = await gmail.listMessages({ accessToken, query: "in:inbox newer_than:2d" });
+    const result = await gmail.listMessages({
+      accessToken,
+      query: "in:inbox newer_than:2d",
+    });
 
     expect(result.messages).toEqual([]);
     expect(result.nextPageToken).toBeNull();

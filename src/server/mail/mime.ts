@@ -83,11 +83,13 @@ export function encodeHeaderValue(value: string): string {
   }
   if (chunk) words.push(chunk);
 
-  return words
-    .map((word) => `=?UTF-8?B?${Buffer.from(word, "utf8").toString("base64")}?=`)
-    // A space between encoded words is not part of the decoded text (RFC 2047
-    // §6.2), so folding here is free.
-    .join("\r\n ");
+  return (
+    words
+      .map((word) => `=?UTF-8?B?${Buffer.from(word, "utf8").toString("base64")}?=`)
+      // A space between encoded words is not part of the decoded text (RFC 2047
+      // §6.2), so folding here is free.
+      .join("\r\n ")
+  );
 }
 
 /** `Display Name <address@example.com>`, encoded when the name is not ASCII. */

@@ -27,10 +27,7 @@ import type { InboundMessage } from "./parse";
  */
 
 export type MatchStrategy =
-  | "thread"
-  | "outbound_message"
-  | "bounce_recipient"
-  | "sender_email";
+  "thread" | "outbound_message" | "bounce_recipient" | "sender_email";
 
 export interface Match {
   leadId: string;
@@ -71,10 +68,7 @@ export async function matchInbound(
   //    `deliver()` stored `providerThreadId` on the row when Gmail accepted it.
   const outbound = await data.messages.findFirst({
     where: (t) =>
-      and(
-        eq(t.providerThreadId, message.providerThreadId),
-        eq(t.direction, "outbound"),
-      ),
+      and(eq(t.providerThreadId, message.providerThreadId), eq(t.direction, "outbound")),
     orderBy: (t) => desc(t.sentAt),
   });
 
@@ -149,7 +143,10 @@ async function lastOutboundInThread(
  * appears on the timeline attached to nothing, and Phase 9 cannot say which
  * sequence step produced it.
  */
-async function lastOutboundToLead(data: ScopedDb, leadId: string): Promise<string | null> {
+async function lastOutboundToLead(
+  data: ScopedDb,
+  leadId: string,
+): Promise<string | null> {
   const row = await data.messages.findFirst({
     where: (t) =>
       and(eq(t.leadId, leadId), eq(t.direction, "outbound"), isNotNull(t.sentAt)),

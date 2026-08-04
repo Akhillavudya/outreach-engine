@@ -274,7 +274,13 @@ export async function generateForLead(
     gateTier: brief.tier,
     modelConfidence: parsed.output.confidence,
     brief,
-    usage: { inputTokens, outputTokens, costUsd: costUsd(model, inputTokens, outputTokens), model, latencyMs },
+    usage: {
+      inputTokens,
+      outputTokens,
+      costUsd: costUsd(model, inputTokens, outputTokens),
+      model,
+      latencyMs,
+    },
     repaired,
   };
 }
@@ -282,7 +288,10 @@ export async function generateForLead(
 async function requirePrompt(data: ScopedDb, id: string): Promise<Prompt> {
   const prompt = await getPromptById(data, id);
   if (!prompt) {
-    throw new GenerationError("That prompt version no longer exists.", "prompt_not_found");
+    throw new GenerationError(
+      "That prompt version no longer exists.",
+      "prompt_not_found",
+    );
   }
   return prompt;
 }

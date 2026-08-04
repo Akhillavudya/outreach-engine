@@ -1,6 +1,10 @@
 import { workspacesWithLiveMeetings } from "@/server/db/queries/meetings";
 import { scopedDb, SYSTEM_ACTOR } from "@/server/db/scoped";
-import { BRIEF_LEAD_TIME_MS, OUTCOME_GRACE_MS, tickMeetings } from "@/server/meetings/tick";
+import {
+  BRIEF_LEAD_TIME_MS,
+  OUTCOME_GRACE_MS,
+  tickMeetings,
+} from "@/server/meetings/tick";
 
 import { errorFields } from "../log";
 import { QUEUES, meetingTickPayload } from "../queues";

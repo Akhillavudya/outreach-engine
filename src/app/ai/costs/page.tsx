@@ -48,8 +48,8 @@ export default async function CostsPage(): Promise<React.JSX.Element> {
       <header className="flex flex-col gap-1">
         <h1 className="text-lg font-semibold tracking-tight">AI usage</h1>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Every generation is counted here, including the ones that failed — a failed
-          call still spent its tokens.
+          Every generation is counted here, including the ones that failed — a failed call
+          still spent its tokens.
         </p>
       </header>
 
@@ -182,7 +182,9 @@ export default async function CostsPage(): Promise<React.JSX.Element> {
             <TableBody>
               {byDay.map((row) => (
                 <TableRow key={row.day}>
-                  <TableCell className="font-mono text-xs tabular-nums">{row.day}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">
+                    {row.day}
+                  </TableCell>
                   <Num>{row.generations}</Num>
                   <Num>{row.inputTokens}</Num>
                   <Num>{row.outputTokens}</Num>
@@ -212,7 +214,9 @@ function Stat({
     <div className="rounded-lg border border-border px-3 py-2">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="font-mono text-xl tabular-nums">{value}</p>
-      {hint ? <p className="font-mono text-[11px] text-muted-foreground">{hint}</p> : null}
+      {hint ? (
+        <p className="font-mono text-[11px] text-muted-foreground">{hint}</p>
+      ) : null}
     </div>
   );
 }

@@ -342,9 +342,7 @@ function DrawerBody({
               size="sm"
               disabled={drafting || lead.doNotContact}
               title={
-                lead.doNotContact
-                  ? "This contact is marked do-not-contact."
-                  : undefined
+                lead.doNotContact ? "This contact is marked do-not-contact." : undefined
               }
               onClick={() =>
                 startDrafting(async () => {
@@ -377,8 +375,7 @@ function DrawerBody({
               <DropdownMenuContent align="start" className="w-64">
                 {campaigns.length === 0 ? (
                   <DropdownMenuNote className="max-w-64">
-                    No campaigns yet. A campaign holds the steps this lead would
-                    receive.
+                    No campaigns yet. A campaign holds the steps this lead would receive.
                   </DropdownMenuNote>
                 ) : (
                   campaigns.map((campaign) => (
@@ -532,7 +529,11 @@ const ENROLLMENT_STATUS: Record<
   { glyph: string; label: string; className: string }
 > = {
   active: { glyph: "●", label: "active", className: "text-primary" },
-  paused: { glyph: "⏸", label: "paused", className: "text-amber-600 dark:text-amber-500" },
+  paused: {
+    glyph: "⏸",
+    label: "paused",
+    className: "text-amber-600 dark:text-amber-500",
+  },
   completed: { glyph: "✓", label: "finished", className: "text-muted-foreground" },
   stopped_replied: {
     glyph: "↩",
@@ -549,7 +550,11 @@ const ENROLLMENT_STATUS: Record<
     label: "stopped — unsubscribed",
     className: "text-destructive",
   },
-  stopped_manual: { glyph: "■", label: "stopped by you", className: "text-muted-foreground" },
+  stopped_manual: {
+    glyph: "■",
+    label: "stopped by you",
+    className: "text-muted-foreground",
+  },
 };
 
 function Sequences({

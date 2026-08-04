@@ -1,8 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { EMPTY_WINDOW, resolveRange, type AnalyticsWindow } from "@/server/analytics/window";
+import {
+  EMPTY_WINDOW,
+  resolveRange,
+  type AnalyticsWindow,
+} from "@/server/analytics/window";
 import { funnel, headlineMetrics } from "@/server/db/queries/analytics";
-import { campaignBreakdown, stepBreakdown, weeklyCohorts } from "@/server/db/queries/attribution";
+import {
+  campaignBreakdown,
+  stepBreakdown,
+  weeklyCohorts,
+} from "@/server/db/queries/attribution";
 import { searchLeads } from "@/server/db/queries/leads";
 import { refreshMessageFacts } from "@/server/db/queries/rollup";
 import { scopedDb } from "@/server/db/scoped";
@@ -434,4 +442,3 @@ describe("the rollup", () => {
     expect(result.rowCount).toBeGreaterThanOrEqual(14);
   });
 });
-

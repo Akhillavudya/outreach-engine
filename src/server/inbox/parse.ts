@@ -378,7 +378,20 @@ export function parseReturnDate(text: string, now: Date): Date | null {
 
   if (!match) return null;
 
-  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const MONTHS = [
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "oct",
+    "nov",
+    "dec",
+  ];
   const first = match[1] ?? "";
   const second = match[2] ?? "";
   const dayText = /^\d/.test(first) ? first : second;
@@ -433,8 +446,7 @@ export function parseInboundMessage(message: GmailMessage): InboundMessage {
     rawBodyText: raw,
     snippet: message.snippet.trim(),
     deliveryStatusText:
-      decodeBase64Url(
-        findPart(message.payload, "message/delivery-status")?.body?.data,
-      ) || null,
+      decodeBase64Url(findPart(message.payload, "message/delivery-status")?.body?.data) ||
+      null,
   };
 }

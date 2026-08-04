@@ -90,7 +90,9 @@ describe("parseGenerationOutput", () => {
   });
 
   it("rejects a confidence value outside the enum", () => {
-    const result = parseGenerationOutput(JSON.stringify({ ...valid, confidence: "medium" }));
+    const result = parseGenerationOutput(
+      JSON.stringify({ ...valid, confidence: "medium" }),
+    );
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toContain("confidence");
@@ -108,7 +110,10 @@ describe("parseGenerationOutput", () => {
 describe("repairInstruction", () => {
   it("quotes the actual complaint and the actual reply", () => {
     // A model told "return valid JSON" often returns the same object again.
-    const instruction = repairInstruction("confidence: invalid enum", '{"confidence":"medium"}');
+    const instruction = repairInstruction(
+      "confidence: invalid enum",
+      '{"confidence":"medium"}',
+    );
     expect(instruction).toContain("confidence: invalid enum");
     expect(instruction).toContain('{"confidence":"medium"}');
     expect(instruction).toContain("missingContext");

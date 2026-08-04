@@ -122,7 +122,8 @@ export async function pushMeetingToCalendar(
       calendarId: mailbox.calendarId,
       event: {
         id: eventId,
-        summary: meeting.title ?? `Call with ${name || meeting.attendeeEmail || "a prospect"}`,
+        summary:
+          meeting.title ?? `Call with ${name || meeting.attendeeEmail || "a prospect"}`,
         // The brief is not put in the description: it can be long, it is
         // regenerated, and a calendar event is not a document store. The event
         // points back at the app, which always has the current version.

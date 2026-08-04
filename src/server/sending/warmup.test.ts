@@ -8,7 +8,9 @@ const KOLKATA = "Asia/Kolkata";
 const START = new Date("2026-08-03T03:30:00Z");
 
 function stateOn(dayOffset: number, dailyCap = 50, hoursIntoDay = 4) {
-  const at = new Date(START.getTime() + dayOffset * 86_400_000 + hoursIntoDay * 3_600_000);
+  const at = new Date(
+    START.getTime() + dayOffset * 86_400_000 + hoursIntoDay * 3_600_000,
+  );
   return warmupState({ warmupStartedAt: START, dailyCap, timezone: KOLKATA }, at);
 }
 
@@ -82,14 +84,16 @@ describe("warmupDaysRemaining", () => {
     const input = { warmupStartedAt: START, dailyCap: 50, timezone: KOLKATA };
     // 10, 15, 20, 25, 30, 35, 40, 45, 50 — nine days.
     expect(warmupDaysRemaining(input, START)).toBe(8);
-    expect(
-      warmupDaysRemaining(input, new Date(START.getTime() + 7 * 86_400_000)),
-    ).toBe(1);
+    expect(warmupDaysRemaining(input, new Date(START.getTime() + 7 * 86_400_000))).toBe(
+      1,
+    );
   });
 
   it("is zero once the ramp is complete", () => {
     const input = { warmupStartedAt: START, dailyCap: 50, timezone: KOLKATA };
-    expect(warmupDaysRemaining(input, new Date(START.getTime() + 30 * 86_400_000))).toBe(0);
+    expect(warmupDaysRemaining(input, new Date(START.getTime() + 30 * 86_400_000))).toBe(
+      0,
+    );
   });
 
   it("is zero for a mailbox that is not warming up", () => {

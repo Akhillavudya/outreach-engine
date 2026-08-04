@@ -78,7 +78,10 @@ describe("detectBounce", () => {
       inbound({
         fromEmail: "mailer-daemon@googlemail.com",
         headers: [
-          { name: "Content-Type", value: "multipart/report; report-type=delivery-status" },
+          {
+            name: "Content-Type",
+            value: "multipart/report; report-type=delivery-status",
+          },
         ],
         deliveryStatusText: SOFT_DSN,
       }),
@@ -130,7 +133,10 @@ describe("detectBounce", () => {
       inbound({
         fromEmail: "mailer-daemon@acme.com",
         headers: [
-          { name: "Content-Type", value: "multipart/report; report-type=delivery-status" },
+          {
+            name: "Content-Type",
+            value: "multipart/report; report-type=delivery-status",
+          },
         ],
         deliveryStatusText: "Final-Recipient: rfc822; sam@acme.com",
       }),
@@ -144,7 +150,10 @@ describe("detectBounce", () => {
       inbound({
         fromEmail: "mailer-daemon@acme.com",
         headers: [
-          { name: "Content-Type", value: "multipart/report; report-type=delivery-status" },
+          {
+            name: "Content-Type",
+            value: "multipart/report; report-type=delivery-status",
+          },
         ],
         deliveryStatusText: "Final-Recipient: rfc822; sam@acme.com\nAction: delayed",
       }),
@@ -157,7 +166,10 @@ describe("detectBounce", () => {
     const report = detectBounce(
       inbound({
         headers: [
-          { name: "Content-Type", value: "multipart/report; report-type=delivery-status" },
+          {
+            name: "Content-Type",
+            value: "multipart/report; report-type=delivery-status",
+          },
         ],
         deliveryStatusText: "Original-Recipient: rfc822; dana@acme.com\nStatus: 5.0.0",
       }),

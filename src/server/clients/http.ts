@@ -267,7 +267,12 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
               throw new HttpError(
                 `${url} returned a body that is not JSON.`,
                 "invalid_response",
-                { url, status: response.status, attempts: attempt, body: text.slice(0, ERROR_BODY_LIMIT) },
+                {
+                  url,
+                  status: response.status,
+                  attempts: attempt,
+                  body: text.slice(0, ERROR_BODY_LIMIT),
+                },
                 { cause },
               );
             }

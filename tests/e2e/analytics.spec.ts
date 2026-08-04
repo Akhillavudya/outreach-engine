@@ -23,7 +23,9 @@ test.describe("phase 9 analytics", () => {
 
   test("renders the headline row in the order §7 specifies", async ({ page }) => {
     await expectNoCrash(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Analytics" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Analytics" }),
+    ).toBeVisible();
 
     const headline = page.getByRole("region", { name: "Headline" });
     // §7 fixes this order, and the order is the argument: outcomes first,

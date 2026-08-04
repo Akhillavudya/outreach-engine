@@ -24,8 +24,7 @@ import { isWithinWindow, resolveTimezone, type SendingWindow } from "./window";
 export type { SkipReason };
 
 export type SendDecision =
-  | { allowed: true }
-  | { allowed: false; reason: SkipReason; message: string };
+  { allowed: true } | { allowed: false; reason: SkipReason; message: string };
 
 const ALLOWED: SendDecision = { allowed: true };
 

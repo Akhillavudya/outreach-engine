@@ -33,10 +33,7 @@ const TAG_BYTES = 16;
 const KEY_BYTES = 32;
 
 export type CryptoErrorKind =
-  | "bad_key"
-  | "bad_envelope"
-  | "unsupported_version"
-  | "auth_failed";
+  "bad_key" | "bad_envelope" | "unsupported_version" | "auth_failed";
 
 export class CryptoError extends Error {
   constructor(
@@ -81,15 +78,16 @@ function toKey(base64: string): Buffer {
  * @param key Raw 32-byte key. Defaults to `ENCRYPTION_KEY`.
  * @returns `v1.<iv>.<tag>.<ciphertext>`, each part base64url.
  */
-export function seal(plaintext: string, aad: string, key: Buffer = encryptionKey()): string {
+export function seal(
+  plaintext: string,
+  aad: string,
+  key: Buffer = encryptionKey(),
+): string {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(aad, "utf8"));
 
-  const ciphertext = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
 
   return [
@@ -107,7 +105,11 @@ export function seal(plaintext: string, aad: string, key: Buffer = encryptionKey
  *   does not match — the three are indistinguishable by design, and all three
  *   mean the same thing: do not use this value.
  */
-export function open(envelope: string, aad: string, key: Buffer = encryptionKey()): string {
+export function open(
+  envelope: string,
+  aad: string,
+  key: Buffer = encryptionKey(),
+): string {
   const parts = envelope.split(".");
   if (parts.length !== 4) {
     throw new CryptoError("Sealed value is not a v1 envelope.", "bad_envelope");
@@ -115,7 +117,10 @@ export function open(envelope: string, aad: string, key: Buffer = encryptionKey(
 
   const [version, ivPart, tagPart, ctPart] = parts as [string, string, string, string];
   if (version !== VERSION) {
-    throw new CryptoError(`Unknown envelope version "${version}".`, "unsupported_version");
+    throw new CryptoError(
+      `Unknown envelope version "${version}".`,
+      "unsupported_version",
+    );
   }
 
   const iv = Buffer.from(ivPart, "base64url");
@@ -131,7 +136,9 @@ export function open(envelope: string, aad: string, key: Buffer = encryptionKey(
   decipher.setAuthTag(tag);
 
   try {
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+      "utf8",
+    );
   } catch (cause) {
     throw new CryptoError(
       "Sealed value failed authentication — it was encrypted with a different key, for a different purpose, or it has been altered.",

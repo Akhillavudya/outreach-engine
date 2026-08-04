@@ -304,9 +304,7 @@ describe("AI personalisation", () => {
       const rows = await data.aiGenerations.findMany({ limit: 100 });
       const failure = rows.find(
         (row) =>
-          typeof row.output === "object" &&
-          row.output !== null &&
-          "error" in row.output,
+          typeof row.output === "object" && row.output !== null && "error" in row.output,
       );
       expect(failure?.inputTokens).toBe(2_000);
       expect(failure?.accepted).toBe(false);

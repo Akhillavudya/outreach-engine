@@ -1,7 +1,11 @@
 import { stripCodeFence } from "@/server/ai/output";
 import { getActivePrompt, promptVariables, renderTemplate } from "@/server/ai/prompts";
 import { costUsd, createLlmProvider, type LlmProvider } from "@/server/clients/llm";
-import { leadDetail, leadTimeline, type TimelineEntry } from "@/server/db/queries/timeline";
+import {
+  leadDetail,
+  leadTimeline,
+  type TimelineEntry,
+} from "@/server/db/queries/timeline";
 import type { ScopedDb } from "@/server/db/scoped";
 
 /**

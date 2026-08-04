@@ -177,8 +177,7 @@ export type CalcomEvent =
   | { kind: "ignored"; trigger: string; uid: string };
 
 export type CalcomParseResult =
-  | { ok: true; event: CalcomEvent }
-  | { ok: false; message: string };
+  { ok: true; event: CalcomEvent } | { ok: false; message: string };
 
 /** The first attendee address Cal.com gave us, lowercased. */
 function firstEmail(attendees: z.infer<typeof attendee>[]): string | null {
@@ -210,7 +209,10 @@ export function parseCalcomWebhook(body: unknown): CalcomParseResult {
     case "BOOKING_RESCHEDULED": {
       const parsed = bookingPayload.safeParse(outer.data.payload);
       if (!parsed.success) {
-        return { ok: false, message: `${trigger}: ${parsed.error.issues[0]?.message ?? "unreadable payload"}` };
+        return {
+          ok: false,
+          message: `${trigger}: ${parsed.error.issues[0]?.message ?? "unreadable payload"}`,
+        };
       }
       const p = parsed.data;
       return {
@@ -233,7 +235,10 @@ export function parseCalcomWebhook(body: unknown): CalcomParseResult {
     case "BOOKING_REJECTED": {
       const parsed = bookingPayload.safeParse(outer.data.payload);
       if (!parsed.success) {
-        return { ok: false, message: `${trigger}: ${parsed.error.issues[0]?.message ?? "unreadable payload"}` };
+        return {
+          ok: false,
+          message: `${trigger}: ${parsed.error.issues[0]?.message ?? "unreadable payload"}`,
+        };
       }
       const p = parsed.data;
       return {
@@ -250,7 +255,9 @@ export function parseCalcomWebhook(body: unknown): CalcomParseResult {
 
     case "BOOKING_NO_SHOW_UPDATED": {
       const parsed = noShowPayload.safeParse(outer.data.payload);
-      const uid = parsed.success ? (parsed.data.bookingUid ?? parsed.data.uid) : undefined;
+      const uid = parsed.success
+        ? (parsed.data.bookingUid ?? parsed.data.uid)
+        : undefined;
       if (!parsed.success || !uid) {
         return { ok: false, message: `${trigger}: no booking uid in payload` };
       }
@@ -278,10 +285,16 @@ export function parseCalcomWebhook(body: unknown): CalcomParseResult {
     default: {
       // Unknown trigger. Read the uid if there happens to be one so the stored
       // row is still traceable to a booking, then ignore it.
-      const loose = z.looseObject({ uid: z.string().optional() }).safeParse(outer.data.payload);
+      const loose = z
+        .looseObject({ uid: z.string().optional() })
+        .safeParse(outer.data.payload);
       return {
         ok: true,
-        event: { kind: "ignored", trigger, uid: loose.success ? (loose.data.uid ?? "") : "" },
+        event: {
+          kind: "ignored",
+          trigger,
+          uid: loose.success ? (loose.data.uid ?? "") : "",
+        },
       };
     }
   }

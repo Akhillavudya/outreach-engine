@@ -81,9 +81,7 @@ const historySchema = z.object({
     .array(
       z.object({
         id: z.string().optional(),
-        messagesAdded: z
-          .array(z.object({ message: messageRefSchema }))
-          .optional(),
+        messagesAdded: z.array(z.object({ message: messageRefSchema })).optional(),
       }),
     )
     .optional(),
@@ -187,7 +185,10 @@ function gmailErrorMessage(body: string | undefined): string | null {
  * and the fetch, and the caller should skip it. Collapsing them would make a
  * routine deletion trigger a seven-day re-sync.
  */
-function mapReadError(cause: unknown, operation: "history" | "message" | "profile" | "list"): GmailError {
+function mapReadError(
+  cause: unknown,
+  operation: "history" | "message" | "profile" | "list",
+): GmailError {
   if (!(cause instanceof HttpError)) {
     return new GmailError("The Gmail read failed unexpectedly.", "unknown", { cause });
   }
@@ -230,14 +231,22 @@ function mapReadError(cause: unknown, operation: "history" | "message" | "profil
   }
 
   if (status !== undefined && status >= 400 && status < 500) {
-    return new GmailError(`Gmail rejected the request: ${detail ?? cause.message}`, "rejected", {
-      cause,
-    });
+    return new GmailError(
+      `Gmail rejected the request: ${detail ?? cause.message}`,
+      "rejected",
+      {
+        cause,
+      },
+    );
   }
 
-  return new GmailError(`Gmail could not be read (${detail ?? cause.message}).`, "unknown", {
-    cause,
-  });
+  return new GmailError(
+    `Gmail could not be read (${detail ?? cause.message}).`,
+    "unknown",
+    {
+      cause,
+    },
+  );
 }
 
 /* -------------------------------------------------------------------------

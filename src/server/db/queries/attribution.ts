@@ -2,7 +2,11 @@ import "server-only";
 
 import { and, asc, desc, eq, gte, isNotNull, lte, sql, type SQL } from "drizzle-orm";
 
-import { toDay, type AnalyticsWindow, type ResolvedRange } from "@/server/analytics/window";
+import {
+  toDay,
+  type AnalyticsWindow,
+  type ResolvedRange,
+} from "@/server/analytics/window";
 
 import { db } from "../index";
 import { campaigns, mvMessageFacts as facts, sequenceSteps } from "../schema";
@@ -70,38 +74,43 @@ export async function stepBreakdown(
   window: AnalyticsWindow,
   range: ResolvedRange,
 ): Promise<StepRow[]> {
-  return db
-    .select({
-      campaignId: facts.campaignId,
-      campaignName: campaigns.name,
-      stepIndex: facts.stepIndex,
-      channel: facts.channel,
-      subject: sequenceSteps.subjectTemplate,
-      ...MEASURES,
-    })
-    .from(facts)
-    // Both joins carry the workspace equality as well as the key, so no id
-    // collision across tenants could pull a foreign campaign name onto a row.
-    .leftJoin(
-      campaigns,
-      and(eq(campaigns.id, facts.campaignId), eq(campaigns.workspaceId, facts.workspaceId)),
-    )
-    .leftJoin(
-      sequenceSteps,
-      and(
-        eq(sequenceSteps.id, facts.stepId),
-        eq(sequenceSteps.workspaceId, facts.workspaceId),
-      ),
-    )
-    .where(factWhere(workspaceId, window, range, "sent"))
-    .groupBy(
-      facts.campaignId,
-      campaigns.name,
-      facts.stepIndex,
-      facts.channel,
-      sequenceSteps.subjectTemplate,
-    )
-    .orderBy(asc(campaigns.name), asc(facts.stepIndex));
+  return (
+    db
+      .select({
+        campaignId: facts.campaignId,
+        campaignName: campaigns.name,
+        stepIndex: facts.stepIndex,
+        channel: facts.channel,
+        subject: sequenceSteps.subjectTemplate,
+        ...MEASURES,
+      })
+      .from(facts)
+      // Both joins carry the workspace equality as well as the key, so no id
+      // collision across tenants could pull a foreign campaign name onto a row.
+      .leftJoin(
+        campaigns,
+        and(
+          eq(campaigns.id, facts.campaignId),
+          eq(campaigns.workspaceId, facts.workspaceId),
+        ),
+      )
+      .leftJoin(
+        sequenceSteps,
+        and(
+          eq(sequenceSteps.id, facts.stepId),
+          eq(sequenceSteps.workspaceId, facts.workspaceId),
+        ),
+      )
+      .where(factWhere(workspaceId, window, range, "sent"))
+      .groupBy(
+        facts.campaignId,
+        campaigns.name,
+        facts.stepIndex,
+        facts.channel,
+        sequenceSteps.subjectTemplate,
+      )
+      .orderBy(asc(campaigns.name), asc(facts.stepIndex))
+  );
 }
 
 export interface CampaignRow extends Measures {
@@ -126,7 +135,10 @@ export async function campaignBreakdown(
     .from(facts)
     .leftJoin(
       campaigns,
-      and(eq(campaigns.id, facts.campaignId), eq(campaigns.workspaceId, facts.workspaceId)),
+      and(
+        eq(campaigns.id, facts.campaignId),
+        eq(campaigns.workspaceId, facts.workspaceId),
+      ),
     )
     .where(factWhere(workspaceId, window, range, "sent"))
     .groupBy(facts.campaignId, campaigns.name, campaigns.status)

@@ -193,7 +193,10 @@ function RunPane({
   const [promoted, setPromoted] = useState<string | null>(null);
 
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-lg border border-border p-4">
+    <section
+      aria-label={title}
+      className="flex flex-col gap-3 rounded-lg border border-border p-4"
+    >
       <header className="flex items-center justify-between gap-2">
         <h2 className="font-mono text-xs text-muted-foreground">
           {title} — v{version?.version ?? "?"}
@@ -262,9 +265,7 @@ function RunPane({
           ) : null}
         </>
       ) : (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          Nothing run yet.
-        </p>
+        <p className="py-8 text-center text-sm text-muted-foreground">Nothing run yet.</p>
       )}
     </section>
   );
@@ -323,7 +324,8 @@ function NewVersionForm({
             className="font-mono text-xs"
           />
           <p className="font-mono text-[11px] text-muted-foreground">
-            variables: {(base?.variables ?? []).map((v) => `{{${v.name}}}`).join(" ") || "—"}
+            variables:{" "}
+            {(base?.variables ?? []).map((v) => `{{${v.name}}}`).join(" ") || "—"}
           </p>
         </div>
 

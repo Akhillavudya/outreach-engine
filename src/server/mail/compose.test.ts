@@ -95,7 +95,10 @@ describe("injectTrackingPixel", () => {
   });
 
   it("places the pixel just before </body>", () => {
-    const result = injectTrackingPixel("<html><body><p>hi</p></body></html>", "https://p/t");
+    const result = injectTrackingPixel(
+      "<html><body><p>hi</p></body></html>",
+      "https://p/t",
+    );
     expect(result.indexOf("<img")).toBeLessThan(result.indexOf("</body>"));
     expect(result).toContain('width="1"');
     expect(result).toContain('aria-hidden="true"');
@@ -149,7 +152,9 @@ describe("composeEmail", () => {
   });
 
   it("includes the pixel only when a url is supplied", () => {
-    const { composed } = parts({ trackingPixelUrl: "https://app.example.com/api/t/x.gif" });
+    const { composed } = parts({
+      trackingPixelUrl: "https://app.example.com/api/t/x.gif",
+    });
     expect(composed.html).toContain("api/t/x.gif");
   });
 
@@ -160,7 +165,10 @@ describe("composeEmail", () => {
   });
 
   it("carries threading headers when they are present", () => {
-    const { wire } = parts({ inReplyTo: "<first@example.com>", references: "<first@example.com>" });
+    const { wire } = parts({
+      inReplyTo: "<first@example.com>",
+      references: "<first@example.com>",
+    });
 
     expect(wire).toContain("In-Reply-To: <first@example.com>");
     expect(wire).toContain("References: <first@example.com>");

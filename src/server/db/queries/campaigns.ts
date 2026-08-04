@@ -405,7 +405,10 @@ export function campaignEnrollments(
       stage: leads.stage,
     })
     .from(enrollments)
-    .innerJoin(leads, and(eq(leads.id, enrollments.leadId), eq(leads.workspaceId, workspaceId)))
+    .innerJoin(
+      leads,
+      and(eq(leads.id, enrollments.leadId), eq(leads.workspaceId, workspaceId)),
+    )
     .leftJoin(
       companies,
       and(eq(companies.id, leads.companyId), eq(companies.workspaceId, workspaceId)),

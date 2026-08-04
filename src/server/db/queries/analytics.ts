@@ -302,9 +302,7 @@ export function meetingsBookedWhere(
     clauses.push(segmentFilter(window.tag, meetings.leadId, meetings.workspaceId));
   }
   if (window.campaign) {
-    clauses.push(
-      campaignTouched(window.campaign, meetings.leadId, meetings.workspaceId),
-    );
+    clauses.push(campaignTouched(window.campaign, meetings.leadId, meetings.workspaceId));
   }
 
   return and(...clauses.filter(Boolean));
@@ -362,7 +360,12 @@ export async function funnel(
       leads: row.contacted,
       shareOfContacted: null,
     },
-    { key: "opened", label: "Opened", leads: row.opened, shareOfContacted: share(row.opened) },
+    {
+      key: "opened",
+      label: "Opened",
+      leads: row.opened,
+      shareOfContacted: share(row.opened),
+    },
     {
       key: "replied",
       label: "Replied",

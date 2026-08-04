@@ -33,8 +33,8 @@ export function Funnel({
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 className="text-sm font-semibold">Funnel</h2>
         <p className="text-xs text-muted-foreground">
-          Of the people contacted in this range, how far each got. Counted in people,
-          not messages.
+          Of the people contacted in this range, how far each got. Counted in people, not
+          messages.
         </p>
       </div>
 

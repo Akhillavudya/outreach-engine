@@ -89,7 +89,8 @@ function fact(
 
 export function assembleBrief(input: BriefInput): ResearchBrief {
   const company = input.company;
-  const keywords = company?.keywords?.filter((keyword) => keyword.trim().length > 0) ?? [];
+  const keywords =
+    company?.keywords?.filter((keyword) => keyword.trim().length > 0) ?? [];
 
   const candidates: (BriefFact | null)[] = [
     // --- Generic: present on essentially every exported row ----------------
@@ -124,7 +125,9 @@ export function assembleBrief(input: BriefInput): ResearchBrief {
     fact("notes", "Operator notes", input.notes, "specific"),
   ];
 
-  const facts = candidates.filter((candidate): candidate is BriefFact => candidate !== null);
+  const facts = candidates.filter(
+    (candidate): candidate is BriefFact => candidate !== null,
+  );
   const specificFacts = facts.filter((f) => f.specificity === "specific");
 
   const hasTitle = facts.some((f) => f.key === "title");

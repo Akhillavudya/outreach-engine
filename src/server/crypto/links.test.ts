@@ -23,7 +23,11 @@ const claims = () => ({
 describe("signLinkToken / verifyLinkToken", () => {
   it("round-trips every claim", () => {
     const input = claims();
-    const result = verifyLinkToken("unsubscribe", signLinkToken("unsubscribe", input, KEY), KEY);
+    const result = verifyLinkToken(
+      "unsubscribe",
+      signLinkToken("unsubscribe", input, KEY),
+      KEY,
+    );
 
     expect(result).toEqual({ ok: true, claims: input });
   });
@@ -37,7 +41,11 @@ describe("signLinkToken / verifyLinkToken", () => {
 
   it("treats an explicit undefined message id as absent", () => {
     const input = { workspaceId: uuidv7(), leadId: uuidv7(), messageId: undefined };
-    const result = verifyLinkToken("unsubscribe", signLinkToken("unsubscribe", input, KEY), KEY);
+    const result = verifyLinkToken(
+      "unsubscribe",
+      signLinkToken("unsubscribe", input, KEY),
+      KEY,
+    );
 
     expect(result).toEqual({
       ok: true,
@@ -73,7 +81,11 @@ describe("signLinkToken / verifyLinkToken", () => {
 
   it("rejects a substituted lead id", () => {
     const original = claims();
-    const forged = signLinkToken("unsubscribe", { ...original, leadId: uuidv7() }, OTHER_KEY);
+    const forged = signLinkToken(
+      "unsubscribe",
+      { ...original, leadId: uuidv7() },
+      OTHER_KEY,
+    );
 
     expect(verifyLinkToken("unsubscribe", forged, KEY).ok).toBe(false);
   });

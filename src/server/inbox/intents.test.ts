@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { ReplyIntent } from "@/server/db/enums";
 
-import { AUTO_REPLY_DELAY_DAYS, CONFIDENCE_FLOOR, INTENT_POLICY, nextStage } from "./intents";
+import {
+  AUTO_REPLY_DELAY_DAYS,
+  CONFIDENCE_FLOOR,
+  INTENT_POLICY,
+  nextStage,
+} from "./intents";
 
 /** Every value of the `reply_intent` enum, so a new one fails these tests. */
 const ALL_INTENTS: ReplyIntent[] = [

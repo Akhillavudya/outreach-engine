@@ -52,7 +52,10 @@ export const meetingBriefJob = defineJob({
       });
     } catch (cause) {
       if (cause instanceof BriefError && cause.kind !== "prompt_not_found") {
-        log.warn("meeting brief could not be written", { ...fields, ...errorFields(cause) });
+        log.warn("meeting brief could not be written", {
+          ...fields,
+          ...errorFields(cause),
+        });
         return;
       }
       throw cause;

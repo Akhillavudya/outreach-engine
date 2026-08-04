@@ -138,13 +138,15 @@ function CampaignTable({
 }
 
 /** §7: colour is never the only signal — every status carries a glyph and a word. */
-const STATUS_STYLE: Record<CampaignSummary["status"], { glyph: string; className: string }> =
-  {
-    draft: { glyph: "○", className: "text-muted-foreground" },
-    active: { glyph: "●", className: "text-primary" },
-    paused: { glyph: "⏸", className: "text-amber-600 dark:text-amber-500" },
-    archived: { glyph: "▣", className: "text-muted-foreground" },
-  };
+const STATUS_STYLE: Record<
+  CampaignSummary["status"],
+  { glyph: string; className: string }
+> = {
+  draft: { glyph: "○", className: "text-muted-foreground" },
+  active: { glyph: "●", className: "text-primary" },
+  paused: { glyph: "⏸", className: "text-amber-600 dark:text-amber-500" },
+  archived: { glyph: "▣", className: "text-muted-foreground" },
+};
 
 export function StatusCell({
   status,

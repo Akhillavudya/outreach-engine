@@ -120,7 +120,15 @@ export function isoWeekday(instant: Date, timeZone: string): number {
 /** The zone's offset from UTC at `instant`, in milliseconds. */
 function offsetMs(instant: Date, timeZone: string): number {
   const { year, month, day, hour, minute, second } = zonedParts(instant, timeZone);
-  const asUtc = Date.UTC(year, month - 1, day, hour, minute, second, instant.getMilliseconds());
+  const asUtc = Date.UTC(
+    year,
+    month - 1,
+    day,
+    hour,
+    minute,
+    second,
+    instant.getMilliseconds(),
+  );
   return asUtc - instant.getTime();
 }
 

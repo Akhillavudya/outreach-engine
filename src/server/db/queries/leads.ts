@@ -218,8 +218,7 @@ function buildWhere(
  * visit to `/leads`.
  */
 function drillFilter(query: LeadQuery): SQL | undefined {
-  const engaged =
-    query.metric !== null || query.campaign !== null || query.step !== null;
+  const engaged = query.metric !== null || query.campaign !== null || query.step !== null;
   if (!engaged) return undefined;
 
   const conditions: (SQL | undefined)[] = [

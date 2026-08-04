@@ -85,9 +85,9 @@ describe("isWithinWindow", () => {
     // A silent 3am send is only visible to the recipient; a skipped message is
     // visible to the operator.
     expect(isWithinWindow({ ...window, sendingDays: [] }, mondayMorning)).toBe(false);
-    expect(isWithinWindow({ ...window, windowStart: 1_020, windowEnd: 540 }, mondayMorning)).toBe(
-      false,
-    );
+    expect(
+      isWithinWindow({ ...window, windowStart: 1_020, windowEnd: 540 }, mondayMorning),
+    ).toBe(false);
   });
 });
 

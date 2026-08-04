@@ -86,7 +86,9 @@ export async function POST(request: Request, context: Params): Promise<Response>
   }
 
   // Step 2.
-  if (!verifyCalcomSignature(rawBody, request.headers.get(CALCOM_SIGNATURE_HEADER), secret)) {
+  if (
+    !verifyCalcomSignature(rawBody, request.headers.get(CALCOM_SIGNATURE_HEADER), secret)
+  ) {
     // Deliberately terse and identical for a missing header and a forged one:
     // nothing about which check failed is useful to a legitimate caller, and it
     // is useful to an illegitimate one.

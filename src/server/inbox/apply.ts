@@ -95,7 +95,8 @@ export async function applyIntent(
   await data.activities.insert(
     {
       leadId: reply.leadId,
-      actor: input.source === "operator" ? "user" : input.source === "model" ? "ai" : "system",
+      actor:
+        input.source === "operator" ? "user" : input.source === "model" ? "ai" : "system",
       type: input.source === "operator" ? "reply_reclassified" : "reply_classified",
       summary: describeClassification(input, effect, hedged),
       metadata: {
@@ -188,9 +189,10 @@ async function finish(
       // Clamped when the model is unsure — see the module comment. `stopOnReply`
       // has usually already moved them to `replied`, which is why this can
       // resolve to "nothing to do" and simply not write.
-      const target = uncertain && policy.stage !== null
-        ? nextStage(lead.stage, "neutral")
-        : nextStage(lead.stage, input.intent);
+      const target =
+        uncertain && policy.stage !== null
+          ? nextStage(lead.stage, "neutral")
+          : nextStage(lead.stage, input.intent);
 
       if (target) {
         await data.leads.update(lead.id, { stage: target }, "lead.reply_classified");

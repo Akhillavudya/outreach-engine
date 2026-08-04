@@ -64,7 +64,10 @@ export function MeetingList({
 
   const shown = tab === "upcoming" ? upcoming : past;
 
-  function record(meetingId: string, outcome: "completed" | "no_show" | "cancelled"): void {
+  function record(
+    meetingId: string,
+    outcome: "completed" | "no_show" | "cancelled",
+  ): void {
     setError(null);
     setNotice(null);
 
@@ -101,12 +104,10 @@ export function MeetingList({
         aria-label="Meetings"
         className="flex flex-wrap items-center gap-1 border-b border-border pb-2"
       >
-        {(
-          [
-            { id: "upcoming" as const, label: "Upcoming", count: upcoming.length },
-            { id: "past" as const, label: "Past", count: past.length },
-          ]
-        ).map((entry) => (
+        {[
+          { id: "upcoming" as const, label: "Upcoming", count: upcoming.length },
+          { id: "past" as const, label: "Past", count: past.length },
+        ].map((entry) => (
           <button
             key={entry.id}
             type="button"
@@ -186,7 +187,7 @@ function MeetingRow({
 
         <time
           dateTime={meeting.startAt.toISOString()}
-          className="font-mono text-xs tabular-nums text-foreground"
+          className="font-mono text-xs text-foreground tabular-nums"
         >
           {formatWhen(meeting.startAt, meeting.endAt)}
         </time>

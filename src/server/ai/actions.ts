@@ -42,9 +42,7 @@ const generateSchema = z.object({
   force: z.boolean().optional(),
 });
 
-export async function generateDraftAction(
-  input: z.infer<typeof generateSchema>,
-): Promise<
+export async function generateDraftAction(input: z.infer<typeof generateSchema>): Promise<
   ActionResult<{
     status: "generated" | "blocked";
     generationId?: string;
@@ -67,7 +65,12 @@ export async function generateDraftAction(
     revalidatePath("/leads");
 
     return result.kind === "generated"
-      ? { ok: true, status: "generated", generationId: result.generationId, missingContext: [] }
+      ? {
+          ok: true,
+          status: "generated",
+          generationId: result.generationId,
+          missingContext: [],
+        }
       : { ok: true, status: "blocked", missingContext: result.missingContext };
   } catch (cause) {
     return { ok: false, error: explain(cause) };
@@ -301,7 +304,9 @@ export async function addContextAction(
 const draftVersionSchema = z.object({
   systemPrompt: z.string().min(1).max(50_000),
   userTemplate: z.string().min(1).max(20_000),
-  variables: z.array(z.object({ name: z.string().min(1), description: z.string().optional() })),
+  variables: z.array(
+    z.object({ name: z.string().min(1), description: z.string().optional() }),
+  ),
 });
 
 export async function createPromptVersionAction(

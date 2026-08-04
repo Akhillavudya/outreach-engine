@@ -75,11 +75,7 @@ export interface GoogleIdentity {
 }
 
 export type GoogleAuthErrorKind =
-  | "revoked"
-  | "misconfigured"
-  | "rate_limited"
-  | "transient"
-  | "invalid_response";
+  "revoked" | "misconfigured" | "rate_limited" | "transient" | "invalid_response";
 
 export class GoogleAuthError extends Error {
   constructor(

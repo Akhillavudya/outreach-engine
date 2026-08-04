@@ -52,7 +52,10 @@ export const webhookCalcomJob = defineJob({
 
     const parsed = parseCalcomWebhook(stored.payload);
     if (!parsed.ok) {
-      log.warn("cal.com payload could not be read", { ...fields, reason: parsed.message });
+      log.warn("cal.com payload could not be read", {
+        ...fields,
+        reason: parsed.message,
+      });
       await markWebhookProcessed(payload.webhookEventId, parsed.message);
       return;
     }
@@ -65,7 +68,10 @@ export const webhookCalcomJob = defineJob({
     } catch (cause) {
       // Left unprocessed on purpose: this is the retryable branch, and marking
       // it processed would mean the retry found nothing to do.
-      log.error("cal.com booking could not be applied", { ...fields, ...errorFields(cause) });
+      log.error("cal.com booking could not be applied", {
+        ...fields,
+        ...errorFields(cause),
+      });
       throw cause;
     }
 
@@ -108,7 +114,10 @@ export const webhookCalcomJob = defineJob({
         // Not an error. See `meetings/apply.ts` — refusing to invent a lead from
         // a booking is the same boundary `DECISIONS.md` D33 draws for inbound
         // mail, and it is what keeps strangers out of the prospect database.
-        log.info("cal.com booking matched no lead", { ...fields, reason: outcome.reason });
+        log.info("cal.com booking matched no lead", {
+          ...fields,
+          reason: outcome.reason,
+        });
         break;
 
       case "unknown_booking":
@@ -119,7 +128,10 @@ export const webhookCalcomJob = defineJob({
         break;
 
       case "ignored":
-        log.debug("cal.com trigger not acted on", { ...fields, trigger: outcome.trigger });
+        log.debug("cal.com trigger not acted on", {
+          ...fields,
+          trigger: outcome.trigger,
+        });
         break;
     }
 

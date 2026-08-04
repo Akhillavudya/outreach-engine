@@ -38,8 +38,8 @@ export default async function PlaygroundPage(): Promise<React.JSX.Element> {
 
       {versions.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-6 py-16 text-center text-sm text-muted-foreground">
-          No prompt versions yet. Run <code className="font-mono">npm run db:seed</code> to
-          create v1.
+          No prompt versions yet. Run <code className="font-mono">npm run db:seed</code>{" "}
+          to create v1.
         </p>
       ) : leads.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-6 py-16 text-center text-sm text-muted-foreground">

@@ -94,7 +94,9 @@ export async function GET(request: Request): Promise<Response> {
   } catch (cause) {
     if (cause instanceof ConnectError) return redirect(cause.kind);
     if (cause instanceof GoogleAuthError) {
-      return redirect(cause.kind === "misconfigured" ? "google_misconfigured" : "google_error");
+      return redirect(
+        cause.kind === "misconfigured" ? "google_misconfigured" : "google_error",
+      );
     }
     // Anything else is genuinely unexpected — let it reach the error reporter
     // rather than flattening it into a redirect that hides a bug.

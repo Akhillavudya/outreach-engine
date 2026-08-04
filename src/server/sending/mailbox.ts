@@ -56,7 +56,9 @@ export function redirectUri(): string {
  * incrementally. The credentials are optional in `src/env.ts` so the app boots
  * without them, which is why this throws a named error rather than assuming.
  */
-export function googleOAuth(overrides?: Partial<{ client: GoogleOAuthClient }>): GoogleOAuthClient {
+export function googleOAuth(
+  overrides?: Partial<{ client: GoogleOAuthClient }>,
+): GoogleOAuthClient {
   if (overrides?.client) return overrides.client;
 
   const env = serverEnv();
@@ -164,9 +166,9 @@ export async function accessTokenFor(
   const refreshToken = open(mailbox.encryptedRefreshToken, aad(mailbox.id, "refresh"));
 
   try {
-    const tokens = await googleOAuth(options.client ? { client: options.client } : undefined).refresh(
-      refreshToken,
-    );
+    const tokens = await googleOAuth(
+      options.client ? { client: options.client } : undefined,
+    ).refresh(refreshToken);
     await storeTokens(data, mailbox.id, tokens);
     return { accessToken: tokens.accessToken, refreshed: true };
   } catch (cause) {
@@ -178,7 +180,11 @@ export async function accessTokenFor(
     // Transient: Google was unreachable or rate-limiting. The mailbox is
     // degraded, not disconnected — nothing about the grant has changed, and
     // marking it disconnected would prompt an unnecessary reconnect.
-    await markDegraded(data, mailbox.id, cause instanceof Error ? cause.message : String(cause));
+    await markDegraded(
+      data,
+      mailbox.id,
+      cause instanceof Error ? cause.message : String(cause),
+    );
     throw new MailboxError(
       "Could not refresh the Gmail token. It will be retried.",
       "transient",

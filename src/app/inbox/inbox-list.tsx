@@ -205,7 +205,9 @@ function ReplyRow({
   onCorrect: (intent: ReplyIntent) => void;
 }): React.JSX.Element {
   const intent = (reply.intent ?? null) as ReplyIntent | null;
-  const style = intent ? INTENT_STYLE[intent] : { tone: "text-muted-foreground", glyph: "…" };
+  const style = intent
+    ? INTENT_STYLE[intent]
+    : { tone: "text-muted-foreground", glyph: "…" };
   const confidence = reply.confidence === null ? null : Number(reply.confidence);
   // Below the floor the classifier hedged and a task was raised, so the row
   // should say so. The constant is imported rather than repeated — a threshold
@@ -295,7 +297,10 @@ function ReplyRow({
                 >
                   <span
                     aria-hidden="true"
-                    className={cn("w-3.5 text-center font-mono", INTENT_STYLE[option].tone)}
+                    className={cn(
+                      "w-3.5 text-center font-mono",
+                      INTENT_STYLE[option].tone,
+                    )}
                   >
                     {INTENT_STYLE[option].glyph}
                   </span>

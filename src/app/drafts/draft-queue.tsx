@@ -75,7 +75,9 @@ function readOutput(value: unknown): ParsedOutput {
     body: asString("body"),
     personalisationHook: asString("personalisationHook"),
     missingContext: Array.isArray(record.missingContext)
-      ? record.missingContext.filter((entry): entry is string => typeof entry === "string")
+      ? record.missingContext.filter(
+          (entry): entry is string => typeof entry === "string",
+        )
       : [],
     resolvedConfidence: asString("resolvedConfidence"),
     gateTier: asString("gateTier"),
@@ -129,7 +131,9 @@ export function DraftQueue({
   );
 
   const selected =
-    visible.find((item) => `${item.kind}:${item.id}` === selectedKey) ?? visible[0] ?? null;
+    visible.find((item) => `${item.kind}:${item.id}` === selectedKey) ??
+    visible[0] ??
+    null;
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -165,7 +169,8 @@ export function DraftQueue({
           ) : (
             visible.map((item) => {
               const key = `${item.kind}:${item.id}`;
-              const active = selected !== null && key === `${selected.kind}:${selected.id}`;
+              const active =
+                selected !== null && key === `${selected.kind}:${selected.id}`;
 
               return (
                 <li key={key}>
@@ -651,7 +656,8 @@ function DraftDetail({ draft }: { draft: DraftRow }): React.JSX.Element {
           disabled={pending || subject.trim().length === 0 || body.trim().length === 0}
           onClick={() =>
             run(
-              () => acceptDraftAction({ generationId: draft.generationId, subject, body }),
+              () =>
+                acceptDraftAction({ generationId: draft.generationId, subject, body }),
               "Approved.",
             )
           }

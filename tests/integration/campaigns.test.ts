@@ -189,7 +189,10 @@ afterEach(async () => {
     where: (t) => inArray(t.status, ["active", "paused"]),
   });
   for (const enrollment of live) {
-    await data.enrollments.update(enrollment.id, { status: "completed", nextRunAt: null });
+    await data.enrollments.update(enrollment.id, {
+      status: "completed",
+      nextRunAt: null,
+    });
   }
 });
 
@@ -514,9 +517,7 @@ describe("manual-assist channels", () => {
     // Rendering twice must not leave the operator two identical rows to clear:
     // the `(messageId, type)` unique index decides, not a check.
     await renderMessage(data, step1?.id ?? "", { now: T0 });
-    expect(
-      await data.tasks.count((t) => eq(t.messageId, step1?.id ?? "")),
-    ).toBe(1);
+    expect(await data.tasks.count((t) => eq(t.messageId, step1?.id ?? ""))).toBe(1);
 
     /* ---------------- the operator logs the send ---------------- */
 

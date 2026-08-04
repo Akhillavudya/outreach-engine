@@ -33,7 +33,9 @@ const responseSchema = z.object({
     .array(
       z.object({
         content: z
-          .object({ parts: z.array(z.object({ text: z.string().optional() })).optional() })
+          .object({
+            parts: z.array(z.object({ text: z.string().optional() })).optional(),
+          })
           .optional(),
         finishReason: z.string().optional(),
       }),

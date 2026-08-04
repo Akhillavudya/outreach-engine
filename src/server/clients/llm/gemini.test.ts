@@ -53,7 +53,10 @@ describe("createGeminiProvider", () => {
     await expect(
       provider({
         candidates: [
-          { content: { parts: [{ text: '{"subject":"hi' }] }, finishReason: "MAX_TOKENS" },
+          {
+            content: { parts: [{ text: '{"subject":"hi' }] },
+            finishReason: "MAX_TOKENS",
+          },
         ],
         usageMetadata: {},
       }).complete(request),

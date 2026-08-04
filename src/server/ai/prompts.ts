@@ -194,7 +194,9 @@ export function renderTemplate(
   if (undeclared.length > 0) {
     throw new PromptError(
       `The template uses ${undeclared.map((name) => `{{${name}}}`).join(", ")}, which ${
-        undeclared.length === 1 ? "is not a declared variable" : "are not declared variables"
+        undeclared.length === 1
+          ? "is not a declared variable"
+          : "are not declared variables"
       }. Declare ${undeclared.length === 1 ? "it" : "them"} or fix the spelling.`,
       "undeclared_variable",
     );

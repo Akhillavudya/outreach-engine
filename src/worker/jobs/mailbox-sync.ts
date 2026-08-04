@@ -71,7 +71,9 @@ export const mailboxSyncJob = defineJob({
     }
 
     if (result.mailboxes.some((mailbox) => mailbox.resynced)) {
-      log.warn("a history cursor had expired and the mailbox was re-synced from a search");
+      log.warn(
+        "a history cursor had expired and the mailbox was re-synced from a search",
+      );
     }
 
     const level = totals.replies + totals.bounces > 0 ? "info" : "debug";

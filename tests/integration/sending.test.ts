@@ -472,7 +472,11 @@ describe("open tracking", () => {
     const claims = { workspaceId: fixture.workspaceId, leadId, messageId };
     const at = new Date("2026-08-03T10:00:30.000Z");
 
-    const first = await recordOpen(data, claims, { ip: "203.0.113.7", userAgent: "Mail", now: at });
+    const first = await recordOpen(data, claims, {
+      ip: "203.0.113.7",
+      userAgent: "Mail",
+      now: at,
+    });
     expect(first).toEqual({ kind: "first" });
 
     const lead = await data.leads.findById(leadId);

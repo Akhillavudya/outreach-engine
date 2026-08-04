@@ -7,7 +7,11 @@ import {
   type GmailMessageRef,
   type GmailReadClient,
 } from "@/server/clients/google";
-import { GMAIL_READ_SCOPE, mailboxesForSync, softBounceCount } from "@/server/db/queries/inbox";
+import {
+  GMAIL_READ_SCOPE,
+  mailboxesForSync,
+  softBounceCount,
+} from "@/server/db/queries/inbox";
 import { scopedDb, SYSTEM_ACTOR, type ScopedDb } from "@/server/db/scoped";
 import type { TenantRow } from "@/server/db/tenancy";
 import { emailDomain } from "@/server/leads/normalise";
@@ -16,7 +20,12 @@ import { hashEmail } from "@/server/leads/suppression";
 import { accessTokenFor, type Mailbox } from "@/server/sending/mailbox";
 
 import { applyIntent } from "./apply";
-import { describeBounce, detectBounce, SOFT_BOUNCE_LIMIT, type BounceReport } from "./bounce";
+import {
+  describeBounce,
+  detectBounce,
+  SOFT_BOUNCE_LIMIT,
+  type BounceReport,
+} from "./bounce";
 import { matchInbound, type Match } from "./match";
 import { detectAutoReply, parseInboundMessage, type InboundMessage } from "./parse";
 
@@ -284,7 +293,11 @@ async function collectCandidates(
     // it, which is free — `replies.providerMessageId` is unique, so everything
     // already stored collides and is absorbed.
     if (refs.length > limit) {
-      return { refs: refs.slice(0, limit), historyId: mailbox.historyId, resynced: false };
+      return {
+        refs: refs.slice(0, limit),
+        historyId: mailbox.historyId,
+        resynced: false,
+      };
     }
 
     return { refs, historyId: cursor, resynced: false };
@@ -303,7 +316,11 @@ async function search(
   query: string,
   limit: number,
 ): Promise<GmailMessageRef[]> {
-  const { messages } = await gmail.listMessages({ accessToken, query, maxResults: limit });
+  const { messages } = await gmail.listMessages({
+    accessToken,
+    query,
+    maxResults: limit,
+  });
   return messages;
 }
 
@@ -311,7 +328,8 @@ async function search(
  * Processing one message
  * ---------------------------------------------------------------------- */
 
-type CandidateOutcome = "reply" | "bounce" | "duplicate" | "discarded" | "not_inbound" | "gone";
+type CandidateOutcome =
+  "reply" | "bounce" | "duplicate" | "discarded" | "not_inbound" | "gone";
 
 async function processCandidate(
   data: ScopedDb,

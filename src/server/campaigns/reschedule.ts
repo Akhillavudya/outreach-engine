@@ -78,7 +78,11 @@ export async function rescheduleEnrollments(
         summary: `${context.reason} — ${rescheduled} ${
           rescheduled === 1 ? "sequence" : "sequences"
         } pushed back to ${until.toISOString().slice(0, 10)}. Nothing was stopped.`,
-        metadata: { ...(context.metadata ?? {}), until: until.toISOString(), rescheduled },
+        metadata: {
+          ...(context.metadata ?? {}),
+          until: until.toISOString(),
+          rescheduled,
+        },
       },
       "enrollment.rescheduled",
     );

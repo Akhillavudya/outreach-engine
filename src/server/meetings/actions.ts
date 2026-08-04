@@ -147,7 +147,10 @@ export async function setMeetingOutcomeAction(
   // A cancelled meeting has to come off the calendar too, or the operator's day
   // still shows a call that is not happening.
   if (!policy.keepsCalendarEvent) {
-    await enqueueCalendarPush({ workspaceId: session.workspaceId, meetingId: meeting.id });
+    await enqueueCalendarPush({
+      workspaceId: session.workspaceId,
+      meetingId: meeting.id,
+    });
   }
 
   revalidatePath(MEETINGS_PATH);

@@ -195,7 +195,9 @@ describe("clientIp", () => {
   });
 
   it("trims whitespace", () => {
-    expect(clientIp(request({ "x-forwarded-for": "  203.0.113.7  " }))).toBe("203.0.113.7");
+    expect(clientIp(request({ "x-forwarded-for": "  203.0.113.7  " }))).toBe(
+      "203.0.113.7",
+    );
   });
 
   it("falls back to x-real-ip", () => {

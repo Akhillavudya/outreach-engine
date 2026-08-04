@@ -26,7 +26,13 @@ import { MEETING_POLICY, stageFor, type MeetingEvent } from "./stage";
 export type Meeting = TenantRow<"meetings">;
 
 export type ApplyOutcome =
-  | { kind: "applied"; meeting: Meeting; event: MeetingEvent; stage: string | null; taskCreated: boolean }
+  | {
+      kind: "applied";
+      meeting: Meeting;
+      event: MeetingEvent;
+      stage: string | null;
+      taskCreated: boolean;
+    }
   /** No lead in this workspace owns this booking — see {@link resolveLead}. */
   | { kind: "unmatched"; reason: "no_ref" | "ref_foreign" | "email_unknown" }
   /** A trigger this system records but does not act on. */
@@ -193,7 +199,11 @@ export async function applyCalcomEvent(
   if (!meeting) return { kind: "unknown_booking", uid: event.uid };
 
   const meetingEvent: MeetingEvent =
-    event.kind === "cancelled" ? "cancelled" : event.kind === "no_show" ? "no_show" : "completed";
+    event.kind === "cancelled"
+      ? "cancelled"
+      : event.kind === "no_show"
+        ? "no_show"
+        : "completed";
 
   const updated = await data.meetings.update(
     meeting.id,

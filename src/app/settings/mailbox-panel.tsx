@@ -84,8 +84,8 @@ export function MailboxPanel({
     return (
       <div className="rounded-lg border border-dashed border-border px-6 py-12 text-center">
         <p className="mx-auto max-w-prose text-sm text-muted-foreground">
-          No mailbox connected yet. Connecting one asks Google for permission to send
-          mail as that account, and to read it — reading is how replies, bounces and
+          No mailbox connected yet. Connecting one asks Google for permission to send mail
+          as that account, and to read it — reading is how replies, bounces and
           out-of-office notices are detected, and it is the only way a sequence can stop
           itself when someone answers.
         </p>
@@ -166,11 +166,11 @@ function MailboxCard({
           <AlertTitle>Reply detection is off — reconnect to turn it on</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
             <span>
-              This mailbox was connected with permission to send only, so replies,
-              bounces and out-of-office notices are not being seen — and sequences will
-              not stop when someone answers. Google cannot add the permission to an
-              existing connection; reconnecting once fixes it, and nothing already sent
-              is affected.
+              This mailbox was connected with permission to send only, so replies, bounces
+              and out-of-office notices are not being seen — and sequences will not stop
+              when someone answers. Google cannot add the permission to an existing
+              connection; reconnecting once fixes it, and nothing already sent is
+              affected.
             </span>
             <Button
               render={<a href="/api/mailboxes/google">Reconnect to enable replies</a>}
@@ -217,7 +217,11 @@ function StatusBadge({
 }): React.JSX.Element {
   if (!connected) return <Badge variant="outline">Not connected</Badge>;
   if (status === "healthy") return <Badge variant="secondary">Healthy</Badge>;
-  return <Badge variant="destructive">{status === "degraded" ? "Degraded" : "Disconnected"}</Badge>;
+  return (
+    <Badge variant="destructive">
+      {status === "degraded" ? "Degraded" : "Disconnected"}
+    </Badge>
+  );
 }
 
 /**

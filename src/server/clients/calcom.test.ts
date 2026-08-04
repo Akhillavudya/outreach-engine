@@ -2,11 +2,7 @@ import { createHmac } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  calcomEventKey,
-  parseCalcomWebhook,
-  verifyCalcomSignature,
-} from "./calcom";
+import { calcomEventKey, parseCalcomWebhook, verifyCalcomSignature } from "./calcom";
 
 const SECRET = "a-shared-secret";
 
@@ -142,7 +138,10 @@ describe("parseCalcomWebhook", () => {
   it("treats a no-show flag as a no-show and a cleared one as ignorable", () => {
     const marked = parseCalcomWebhook({
       triggerEvent: "BOOKING_NO_SHOW_UPDATED",
-      payload: { bookingUid: "bk_abc123", attendees: [{ email: "s@a.com", noShow: true }] },
+      payload: {
+        bookingUid: "bk_abc123",
+        attendees: [{ email: "s@a.com", noShow: true }],
+      },
     });
     expect(marked.ok && marked.event.kind).toBe("no_show");
 
@@ -150,7 +149,10 @@ describe("parseCalcomWebhook", () => {
     // undo an operator's own correction.
     const cleared = parseCalcomWebhook({
       triggerEvent: "BOOKING_NO_SHOW_UPDATED",
-      payload: { bookingUid: "bk_abc123", attendees: [{ email: "s@a.com", noShow: false }] },
+      payload: {
+        bookingUid: "bk_abc123",
+        attendees: [{ email: "s@a.com", noShow: false }],
+      },
     });
     expect(cleared.ok && cleared.event.kind).toBe("ignored");
   });

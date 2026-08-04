@@ -16,15 +16,16 @@ import type { EnrolledLead } from "@/server/db/queries/campaigns";
  * decision to be visible, and this is that promise for the scheduler.
  */
 
-const STATUS_STYLE: Record<EnrolledLead["status"], { glyph: string; className: string }> = {
-  active: { glyph: "●", className: "text-primary" },
-  paused: { glyph: "⏸", className: "text-amber-600 dark:text-amber-500" },
-  completed: { glyph: "✓", className: "text-muted-foreground" },
-  stopped_replied: { glyph: "↩", className: "text-emerald-600 dark:text-emerald-500" },
-  stopped_bounced: { glyph: "✕", className: "text-destructive" },
-  stopped_unsubscribed: { glyph: "⊘", className: "text-destructive" },
-  stopped_manual: { glyph: "■", className: "text-muted-foreground" },
-};
+const STATUS_STYLE: Record<EnrolledLead["status"], { glyph: string; className: string }> =
+  {
+    active: { glyph: "●", className: "text-primary" },
+    paused: { glyph: "⏸", className: "text-amber-600 dark:text-amber-500" },
+    completed: { glyph: "✓", className: "text-muted-foreground" },
+    stopped_replied: { glyph: "↩", className: "text-emerald-600 dark:text-emerald-500" },
+    stopped_bounced: { glyph: "✕", className: "text-destructive" },
+    stopped_unsubscribed: { glyph: "⊘", className: "text-destructive" },
+    stopped_manual: { glyph: "■", className: "text-muted-foreground" },
+  };
 
 export function EnrolledList({
   rows,
@@ -186,7 +187,10 @@ function EnrolledRow({
 
       <td className="px-2 py-1.5 font-mono text-xs">
         {row.nextRunAt ? (
-          <time dateTime={row.nextRunAt.toISOString()} title={row.nextRunAt.toISOString()}>
+          <time
+            dateTime={row.nextRunAt.toISOString()}
+            title={row.nextRunAt.toISOString()}
+          >
             {relative(row.nextRunAt)}
           </time>
         ) : (

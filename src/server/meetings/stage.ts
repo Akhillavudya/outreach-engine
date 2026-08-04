@@ -38,11 +38,7 @@ import type { LeadStage } from "@/server/db/enums";
 
 /** The lifecycle events this system acts on, after Cal.com's names are read. */
 export type MeetingEvent =
-  | "booked"
-  | "rescheduled"
-  | "cancelled"
-  | "no_show"
-  | "completed";
+  "booked" | "rescheduled" | "cancelled" | "no_show" | "completed";
 
 export interface MeetingPolicy {
   /** Where the meeting row lands. */

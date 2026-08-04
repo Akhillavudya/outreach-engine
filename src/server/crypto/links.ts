@@ -74,14 +74,10 @@ export interface LinkClaims {
 }
 
 export type VerifyFailure =
-  | "malformed"
-  | "bad_signature"
-  | "wrong_purpose"
-  | "bad_claims";
+  "malformed" | "bad_signature" | "wrong_purpose" | "bad_claims";
 
 export type VerifyResult =
-  | { ok: true; claims: LinkClaims }
-  | { ok: false; reason: VerifyFailure };
+  { ok: true; claims: LinkClaims } | { ok: false; reason: VerifyFailure };
 
 function secret(): Buffer {
   return Buffer.from(serverEnv().UNSUBSCRIBE_SECRET, "utf8");
@@ -199,8 +195,7 @@ export function signWorkspaceToken(
 }
 
 export type WorkspaceVerifyResult =
-  | { ok: true; workspaceId: string }
-  | { ok: false; reason: VerifyFailure };
+  { ok: true; workspaceId: string } | { ok: false; reason: VerifyFailure };
 
 /** The workspace-only counterpart of {@link verifyLinkToken}. Never throws. */
 export function verifyWorkspaceToken(
@@ -238,11 +233,18 @@ export function verifyWorkspaceToken(
  * against the mail client, which is nowhere.
  */
 export function unsubscribeUrl(appUrl: string, claims: LinkClaims, key?: Buffer): string {
-  return new URL(`/api/u/${signLinkToken("unsubscribe", claims, key)}`, appUrl).toString();
+  return new URL(
+    `/api/u/${signLinkToken("unsubscribe", claims, key)}`,
+    appUrl,
+  ).toString();
 }
 
 /** The pixel URL. Only ever embedded when the campaign opted into tracking. */
-export function trackingPixelUrl(appUrl: string, claims: LinkClaims, key?: Buffer): string {
+export function trackingPixelUrl(
+  appUrl: string,
+  claims: LinkClaims,
+  key?: Buffer,
+): string {
   return new URL(`/api/t/${signLinkToken("open", claims, key)}.gif`, appUrl).toString();
 }
 
@@ -253,7 +255,11 @@ export function trackingPixelUrl(appUrl: string, claims: LinkClaims, key?: Buffe
  * form: anyone holding it can post signed bookings into this workspace, which
  * is why the Cal.com signature is checked as well and neither alone is trusted.
  */
-export function calcomWebhookUrl(appUrl: string, workspaceId: string, key?: Buffer): string {
+export function calcomWebhookUrl(
+  appUrl: string,
+  workspaceId: string,
+  key?: Buffer,
+): string {
   return new URL(
     `/api/webhooks/calcom/${signWorkspaceToken("calcom_webhook", workspaceId, key)}`,
     appUrl,

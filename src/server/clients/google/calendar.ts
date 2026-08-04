@@ -303,9 +303,7 @@ export function createCalendarClient(
       ...(event.description ? { description: event.description } : {}),
       start: { dateTime: event.startAt.toISOString() },
       end: { dateTime: event.endAt.toISOString() },
-      ...(event.attendeeEmail
-        ? { attendees: [{ email: event.attendeeEmail }] }
-        : {}),
+      ...(event.attendeeEmail ? { attendees: [{ email: event.attendeeEmail }] } : {}),
     });
   }
 
@@ -351,8 +349,7 @@ export function createCalendarClient(
         // write or a genuine update to an existing meeting. Both want the same
         // thing — make the event match the meeting — so fall through to a patch
         // rather than reporting a conflict the caller cannot act on.
-        const conflict =
-          cause instanceof HttpError && cause.context.status === 409;
+        const conflict = cause instanceof HttpError && cause.context.status === 409;
         if (!conflict) throw mapped;
 
         try {

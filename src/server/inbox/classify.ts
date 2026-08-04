@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  getActivePrompt,
-  promptVariables,
-  renderTemplate,
-} from "@/server/ai/prompts";
+import { getActivePrompt, promptVariables, renderTemplate } from "@/server/ai/prompts";
 import { stripCodeFence } from "@/server/ai/output";
 import { costUsd, createLlmProvider, type LlmProvider } from "@/server/clients/llm";
 import type { ReplyIntent } from "@/server/db/enums";
@@ -65,9 +61,14 @@ const rawClassificationSchema = z
     rationale: z.string().optional(),
   })
   .transform((value, ctx) => {
-    const raw = typeof value.confidence === "string" ? Number(value.confidence) : value.confidence;
+    const raw =
+      typeof value.confidence === "string" ? Number(value.confidence) : value.confidence;
     if (!Number.isFinite(raw)) {
-      ctx.addIssue({ code: "custom", message: "confidence is not a number", path: ["confidence"] });
+      ctx.addIssue({
+        code: "custom",
+        message: "confidence is not a number",
+        path: ["confidence"],
+      });
       return z.NEVER;
     }
 
@@ -95,8 +96,7 @@ const rawClassificationSchema = z
 export type Classification = z.infer<typeof rawClassificationSchema>;
 
 export type ParseOutcome =
-  | { ok: true; output: Classification }
-  | { ok: false; reason: string };
+  { ok: true; output: Classification } | { ok: false; reason: string };
 
 export function parseClassification(text: string): ParseOutcome {
   let json: unknown;

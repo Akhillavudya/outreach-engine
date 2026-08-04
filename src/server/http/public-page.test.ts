@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { escapeHtml, htmlResponse, PUBLIC_HEADERS, renderPublicPage } from "./public-page";
+import {
+  escapeHtml,
+  htmlResponse,
+  PUBLIC_HEADERS,
+  renderPublicPage,
+} from "./public-page";
 
 /**
  * This page renders values that came out of the database — a workspace name, a
@@ -93,7 +98,7 @@ describe("renderPublicPage", () => {
     expect(html).toContain('<form method="post" action="/api/u/abc.def">');
     expect(html).toContain('name="List-Unsubscribe"');
     expect(html).toContain('value="One-Click"');
-    expect(html).toContain("<button type=\"submit\">Confirm unsubscribe</button>");
+    expect(html).toContain('<button type="submit">Confirm unsubscribe</button>');
   });
 
   it("escapes the form action, so a token cannot close the attribute", () => {
@@ -125,7 +130,9 @@ describe("renderPublicPage", () => {
 
 describe("htmlResponse", () => {
   it("is uncacheable and locked down", async () => {
-    const response = htmlResponse(renderPublicPage({ title: "t", heading: "h", body: [] }));
+    const response = htmlResponse(
+      renderPublicPage({ title: "t", heading: "h", body: [] }),
+    );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");

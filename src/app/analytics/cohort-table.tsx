@@ -43,9 +43,9 @@ export function CohortTable({
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 className="text-sm font-semibold">Weekly cohorts</h2>
         <p className="text-xs text-muted-foreground">
-          Leads grouped by the week they were first contacted, and what has become of
-          them since. The last {weeks} weeks — this table ignores the date filter&rsquo;s
-          start so a trend is always visible.
+          Leads grouped by the week they were first contacted, and what has become of them
+          since. The last {weeks} weeks — this table ignores the date filter&rsquo;s start
+          so a trend is always visible.
         </p>
       </div>
 

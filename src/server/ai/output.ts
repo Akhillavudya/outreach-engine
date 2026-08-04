@@ -62,8 +62,7 @@ const rawOutputSchema = z
 export type GenerationOutput = z.infer<typeof rawOutputSchema>;
 
 export type ParseOutcome =
-  | { ok: true; output: GenerationOutput }
-  | { ok: false; reason: string };
+  { ok: true; output: GenerationOutput } | { ok: false; reason: string };
 
 /**
  * Parses one model reply.

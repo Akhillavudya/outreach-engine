@@ -142,7 +142,11 @@ describe("daysBetween", () => {
 
   it("never goes negative when the clock moves backwards", () => {
     expect(
-      daysBetween(new Date("2026-08-10T00:00:00Z"), new Date("2026-08-03T00:00:00Z"), "UTC"),
+      daysBetween(
+        new Date("2026-08-10T00:00:00Z"),
+        new Date("2026-08-03T00:00:00Z"),
+        "UTC",
+      ),
     ).toBe(0);
   });
 

@@ -136,7 +136,7 @@ function DrillNotice({
         ↳
       </span>
       <p className="text-muted-foreground">
-        <span className="font-mono tabular-nums text-foreground">
+        <span className="font-mono text-foreground tabular-nums">
           {total.toLocaleString()}
         </span>{" "}
         {total === 1 ? "lead" : "leads"} that{" "}
@@ -146,10 +146,16 @@ function DrillNotice({
         {parts.length > 0 ? ` — ${parts.join(", ")}` : null}.
       </p>
       <span className="ml-auto flex gap-3">
-        <Link href="/analytics" className="underline underline-offset-2 hover:text-foreground">
+        <Link
+          href="/analytics"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
           Back to analytics
         </Link>
-        <Link href="/leads" className="underline underline-offset-2 hover:text-foreground">
+        <Link
+          href="/leads"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
           Show all leads
         </Link>
       </span>

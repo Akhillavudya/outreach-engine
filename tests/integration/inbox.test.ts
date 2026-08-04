@@ -71,7 +71,13 @@ function scriptedProvider(replies: string[]): LlmProvider & { calls: LlmRequest[
       calls.push(request);
       const text = replies[index] ?? replies.at(-1) ?? "";
       index += 1;
-      return { text, inputTokens: 400, outputTokens: 40, model: "claude-sonnet-5", latencyMs: 30 };
+      return {
+        text,
+        inputTokens: 400,
+        outputTokens: 40,
+        model: "claude-sonnet-5",
+        latencyMs: 30,
+      };
     },
   };
 }
@@ -235,7 +241,10 @@ afterEach(async () => {
     where: (t) => inArray(t.status, ["active", "paused"]),
   });
   for (const enrollment of live) {
-    await data.enrollments.update(enrollment.id, { status: "completed", nextRunAt: null });
+    await data.enrollments.update(enrollment.id, {
+      status: "completed",
+      nextRunAt: null,
+    });
   }
 });
 
@@ -280,7 +289,8 @@ describe("a reply arriving in one sync pass", () => {
     expect(lead?.stage).toBe("positive");
 
     const tasks = await data.tasks.findMany({
-      where: (t) => and(eq(t.leadId, conversation.lead.id), eq(t.type, "reply_follow_up")),
+      where: (t) =>
+        and(eq(t.leadId, conversation.lead.id), eq(t.type, "reply_follow_up")),
     });
     expect(tasks).toHaveLength(1);
 
@@ -377,7 +387,9 @@ describe("out-of-office", () => {
     // The Definition of Done: still running, just later.
     const enrollment = await data.enrollments.findById(conversation.enrollment.id);
     expect(enrollment?.status).toBe("active");
-    expect(enrollment?.nextRunAt?.getTime()).toBeGreaterThan(NOW.getTime() + 2 * 86_400_000);
+    expect(enrollment?.nextRunAt?.getTime()).toBeGreaterThan(
+      NOW.getTime() + 2 * 86_400_000,
+    );
 
     // And the follow-up was not cancelled.
     const pending = await data.messages.findById(conversation.pending.id);
@@ -423,7 +435,8 @@ describe("out-of-office", () => {
     await sync(gmail);
 
     const activity = await data.activities.findFirst({
-      where: (t) => and(eq(t.leadId, conversation.lead.id), eq(t.type, "reply_classified")),
+      where: (t) =>
+        and(eq(t.leadId, conversation.lead.id), eq(t.type, "reply_classified")),
     });
     const metadata = activity?.metadata as Record<string, unknown> | null;
     expect(metadata?.countsAsReply).toBe(false);
@@ -566,7 +579,9 @@ describe("what is not stored", () => {
     // No lead was invented from the sender, and nothing was stored.
     expect(await data.leads.count()).toBe(before);
     expect(
-      await data.replies.findFirst({ where: (t) => eq(t.providerMessageId, "msg-personal") }),
+      await data.replies.findFirst({
+        where: (t) => eq(t.providerMessageId, "msg-personal"),
+      }),
     ).toBeUndefined();
   });
 
@@ -596,7 +611,10 @@ describe("what is not stored", () => {
       grantedScopes: "openid email https://www.googleapis.com/auth/gmail.send",
     };
 
-    const result = await syncMailbox(data, sendOnly, { gmail: fakeGmailRead(), now: NOW });
+    const result = await syncMailbox(data, sendOnly, {
+      gmail: fakeGmailRead(),
+      now: NOW,
+    });
 
     expect(result.skipped).toBe("no_read_scope");
     expect(result.fetched).toBe(0);
@@ -849,7 +867,10 @@ describe("corrections", () => {
     });
     if (!reply) throw new Error("expected the reply to be stored");
 
-    const result = await correctReplyIntent(data, { replyId: reply.id, intent: "positive" });
+    const result = await correctReplyIntent(data, {
+      replyId: reply.id,
+      intent: "positive",
+    });
     expect(result.kind).toBe("unchanged");
 
     const reclassified = await data.activities.findMany({
@@ -877,7 +898,9 @@ describe("stop-on-reply respects each campaign's own flag", () => {
     });
 
     await sync(gmail, {
-      provider: scriptedProvider([classification("objection", 0.88, "asks for references")]),
+      provider: scriptedProvider([
+        classification("objection", 0.88, "asks for references"),
+      ]),
     });
 
     // §4's per-campaign flag is honoured on the reply path — and only there.

@@ -62,7 +62,10 @@ describe("evaluateSendChecks", () => {
     // §3.2: checked immediately before the API call, never at enrolment.
     const decision = check({ suppressed: true });
     expect(decision).toMatchObject({ allowed: false, reason: "suppressed" });
-    expect(decision).toHaveProperty("message", expect.stringContaining("suppression list"));
+    expect(decision).toHaveProperty(
+      "message",
+      expect.stringContaining("suppression list"),
+    );
   });
 
   it("stops when there is no mailbox at all", () => {

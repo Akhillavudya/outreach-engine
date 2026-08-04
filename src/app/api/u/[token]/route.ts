@@ -1,7 +1,11 @@
 import { verifyLinkToken } from "@/server/crypto/links";
 import { getWorkspaceSendingContext } from "@/server/db/queries/workspace";
 import { scopedDb, SYSTEM_ACTOR } from "@/server/db/scoped";
-import { htmlResponse, renderPublicPage, PUBLIC_HEADERS } from "@/server/http/public-page";
+import {
+  htmlResponse,
+  renderPublicPage,
+  PUBLIC_HEADERS,
+} from "@/server/http/public-page";
 import { clientIp, createRateLimiter } from "@/server/http/rate-limit";
 import { recordUnsubscribe } from "@/server/sending/unsubscribe";
 

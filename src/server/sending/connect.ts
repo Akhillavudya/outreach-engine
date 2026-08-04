@@ -43,7 +43,10 @@ export function createOAuthState(): string {
 }
 
 /** Constant-time, and false for anything missing or the wrong length. */
-export function stateMatches(cookie: string | undefined, returned: string | null): boolean {
+export function stateMatches(
+  cookie: string | undefined,
+  returned: string | null,
+): boolean {
   if (!cookie || !returned) return false;
 
   const a = Buffer.from(cookie, "utf8");

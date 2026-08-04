@@ -85,8 +85,8 @@ export default async function AnalyticsPage({
       <header className="flex flex-col gap-1">
         <h1 className="text-lg font-semibold tracking-tight">Analytics</h1>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Every figure here is a link to the people behind it, and every one is defined
-          by a query in <code className="font-mono text-xs">docs/metrics.md</code>.
+          Every figure here is a link to the people behind it, and every one is defined by
+          a query in <code className="font-mono text-xs">docs/metrics.md</code>.
         </p>
       </header>
 
@@ -235,7 +235,7 @@ function OpenRate({ headline }: { headline: HeadlineProps }): React.JSX.Element 
 
   return (
     <div className="flex flex-col gap-1 bg-background px-3 py-2">
-      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+      <span className="text-[11px] tracking-wide text-muted-foreground uppercase">
         Open rate
       </span>
       <span className="font-mono text-lg text-muted-foreground tabular-nums">
@@ -268,7 +268,7 @@ function Stat({
       href={href}
       className="flex flex-col gap-1 bg-background px-3 py-2 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
     >
-      <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+      <span className="text-[11px] tracking-wide text-muted-foreground uppercase">
         {label}
       </span>
       <span

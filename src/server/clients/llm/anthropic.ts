@@ -29,9 +29,7 @@ const BASE_URL = "https://api.anthropic.com/v1/";
 const API_VERSION = "2023-06-01";
 
 const responseSchema = z.object({
-  content: z.array(
-    z.object({ type: z.string(), text: z.string().optional() }),
-  ),
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
   stop_reason: z.string().nullable().optional(),
   model: z.string().optional(),
   usage: z.object({

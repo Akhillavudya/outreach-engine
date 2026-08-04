@@ -92,7 +92,11 @@ export async function GET(request: Request): Promise<Response> {
       openRate,
       "unreliable — mail privacy protection hides most opens, and tracking is opt-in per campaign",
     ],
-    ["Trackable sends", String(headline.trackableSends), "sends whose campaign tracks opens"],
+    [
+      "Trackable sends",
+      String(headline.trackableSends),
+      "sends whose campaign tracks opens",
+    ],
     [],
 
     ["Funnel (people, send-anchored)", "leads", "share of contacted"],

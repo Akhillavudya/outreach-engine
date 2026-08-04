@@ -1,4 +1,8 @@
-import { GmailError, type GmailMessage, type GmailReadClient } from "@/server/clients/google";
+import {
+  GmailError,
+  type GmailMessage,
+  type GmailReadClient,
+} from "@/server/clients/google";
 import type { GmailPart } from "@/server/clients/google";
 
 /**

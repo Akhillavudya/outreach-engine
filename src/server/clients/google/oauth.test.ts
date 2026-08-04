@@ -79,8 +79,8 @@ describe("consentUrl", () => {
   });
 
   it("requests exactly the two Gmail scopes the app exercises", () => {
-    const scopes = new URL(oauth.consentUrl({ state: "abc" }))
-      .searchParams.get("scope")
+    const scopes = new URL(oauth.consentUrl({ state: "abc" })).searchParams
+      .get("scope")
       ?.split(" ");
 
     expect(scopes).toContain("https://www.googleapis.com/auth/gmail.send");

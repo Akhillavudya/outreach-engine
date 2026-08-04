@@ -1,4 +1,11 @@
-import { boolean, date, pgMaterializedView, smallint, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  date,
+  pgMaterializedView,
+  smallint,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 import { sequenceChannel } from "./campaigns";
 import { meetingStatus } from "./meetings";

@@ -331,7 +331,9 @@ export async function sendDraftAction(
   const subject = output.success
     ? (output.data.approvedSubject ?? output.data.subject)
     : undefined;
-  const body = output.success ? (output.data.approvedBody ?? output.data.body) : undefined;
+  const body = output.success
+    ? (output.data.approvedBody ?? output.data.body)
+    : undefined;
   if (!subject || !body) {
     return { ok: false, error: "That draft has no subject or body to send." };
   }

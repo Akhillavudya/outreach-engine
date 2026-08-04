@@ -44,7 +44,15 @@ const ALL_EVENTS: MeetingEvent[] = [
 
 describe("stageOnBooking", () => {
   it("moves every pre-meeting stage to meeting_scheduled", () => {
-    for (const stage of ["new", "researching", "ready", "contacted", "opened", "replied", "positive"] as LeadStage[]) {
+    for (const stage of [
+      "new",
+      "researching",
+      "ready",
+      "contacted",
+      "opened",
+      "replied",
+      "positive",
+    ] as LeadStage[]) {
       expect(stageOnBooking(stage)).toBe("meeting_scheduled");
     }
   });

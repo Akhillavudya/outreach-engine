@@ -95,7 +95,10 @@ describe("error mapping", () => {
 
   it("surfaces Gmail's own message on a 403", async () => {
     const { gmail } = client(
-      httpFailure(403, '{"error":{"code":403,"message":"Daily user sending quota exceeded."}}'),
+      httpFailure(
+        403,
+        '{"error":{"code":403,"message":"Daily user sending quota exceeded."}}',
+      ),
     );
     const error = await gmail.send(request).catch((e: unknown) => e);
 
@@ -106,7 +109,8 @@ describe("error mapping", () => {
   it("marks a 429 as retryable", async () => {
     const { gmail } = client(httpFailure(429));
     await expect(gmail.send(request)).rejects.toSatisfy(
-      (e: unknown) => e instanceof GmailError && e.kind === "rate_limited" && e.safeToRetry,
+      (e: unknown) =>
+        e instanceof GmailError && e.kind === "rate_limited" && e.safeToRetry,
     );
   });
 
