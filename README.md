@@ -23,8 +23,9 @@ recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 | 5     | Sending engine                     | shipped     |
 | 6     | Campaigns & sequences              | shipped     |
 | 7     | Inbox sync & reply classification  | shipped     |
-| 8     | Meetings                           | next        |
-| 9–10  | See `PLAN.md` §8                   | not started |
+| 8     | Meetings                           | shipped     |
+| 9     | Analytics                          | next        |
+| 10    | See `PLAN.md` §8                   | not started |
 
 ## Requirements
 
@@ -173,15 +174,17 @@ itself as unconfigured rather than sending an anonymous one.
 
 Mail goes out through a Gmail account connected in **Settings → Sending**. The
 grant is incremental: signing in asks for identity, connecting a mailbox asks
-for `gmail.send` and `gmail.readonly` on top. Tokens are stored AES-256-GCM
+for `gmail.send`, `gmail.readonly` and `calendar.events` on top. Tokens are stored AES-256-GCM
 encrypted, sealed under the mailbox id and column name, so a ciphertext moved
 between rows or columns fails to open rather than quietly authorising the wrong
 account.
 
-> **Upgrading from before Phase 7:** a mailbox connected under Phase 5 holds a
-> send-only grant, and Google cannot widen it retroactively. Such a mailbox
-> sends perfectly and finds no replies. **Settings → Sending** says so and
-> offers a one-click reconnect; nothing already sent is affected.
+> **Upgrading from before Phase 7 or Phase 8:** Google cannot widen a grant
+> retroactively, so a mailbox connected under an earlier phase keeps the scopes
+> it was given. A Phase 5 mailbox sends perfectly and finds no replies; a Phase 7
+> mailbox finds replies but writes nothing to your calendar. Neither looks
+> broken, which is why **Settings → Sending** names the missing capability and
+> offers a one-click reconnect. Nothing already sent is affected.
 
 Every send runs the same chain immediately before the API call, never at
 enrolment time: kill switch → do-not-contact → suppression → mailbox health →
@@ -237,6 +240,39 @@ Corrections on the Inbox screen are applied, not merely recorded: relabelling a
 reply as an unsubscribe request suppresses the address. They are never
 reversible in the other direction — a stopped sequence does not restart, because
 that would mean mailing a stranger again as a side effect of tidying a label.
+
+### Meetings
+
+Two one-time steps in **Settings → Sending → Booking**: paste your Cal.com link,
+and paste the webhook URL shown there into Cal.com (Settings → Developer →
+Webhooks, subscribed to booking created, rescheduled and cancelled). Put
+`CALCOM_WEBHOOK_SECRET` in the environment — without it the endpoint refuses
+every delivery rather than accepting unsigned ones.
+
+After that, `{{bookingLink}}` is available in any sequence step. It renders your
+booking page with the prospect's name and email prefilled and a signed reference
+that identifies them on the way back, so a booking made from a personal address
+still lands on the right lead. Keep it out of the first email — a link in a cold
+opener reads as a pitch, which is why the AI prompt is not given access to it.
+
+- **A replayed webhook creates exactly one meeting.** Cal.com sends no delivery
+  id, so the key is derived from the body's hash; the unique index on
+  `webhook_events` is what enforces it, not a check in the handler.
+- **Bookings sync both ways with Google Calendar.** A booking writes an event;
+  moving or deleting that event in Google updates the meeting here within five
+  minutes. Loops are prevented by comparing Google's `updated` timestamp against
+  when this system last wrote.
+- **A cancellation moves the lead back to `positive` and raises a task** — and
+  never restarts the cold sequence. Someone who booked and cancelled is a warm
+  conversation, not a lead to re-drip.
+- **The pre-meeting brief is written a day ahead** from the lead's whole
+  timeline, and from nothing else. Regenerate it from **Meetings** after adding
+  notes.
+- **Nothing decides whether a call happened.** Two hours after a meeting ends you
+  get a task asking; the system never marks a call held or a no-show on its own,
+  because it has no way of knowing.
+- **A booking that matches no lead is not stored.** The same privacy boundary the
+  inbox sync draws — the operator's dentist uses the same Cal.com account.
 
 ### Rules enforced by tooling, not by memory
 

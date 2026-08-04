@@ -876,3 +876,146 @@ happened and what to do.
 deletes anything in the operator's mailbox, and asking for a permission it does
 not exercise is how an app loses both an operator's trust and Google's
 restricted-scope review.
+
+---
+
+## D39 — The Cal.com idempotency key is derived from the body
+
+**`PLAN.md` §4 says:** `webhookEvents` — provider, externalId (unique) —
+"idempotency guard for all inbound webhooks", and §8 Phase 8's Definition of
+Done is "a replayed webhook creates exactly one meeting".
+
+**The problem:** Cal.com sends no per-delivery identifier. There is no
+`X-Delivery-Id` header and no id in the envelope, so there is nothing to store
+in `externalId` directly.
+
+**Built:** the key is `${triggerEvent}:${uid}:${sha256(rawBody)}`.
+
+The hash is what does the work. A genuine retry replays byte-identical content,
+so it collides with the row already stored and `on conflict do nothing` returns
+nothing — which is the whole of the Definition of Done, enforced by an index
+rather than by a check in the handler. A different lifecycle event for the same
+booking (created, then cancelled) differs in both the trigger and the body, so
+it does not collide and is processed.
+
+The trigger and uid sit in front of the hash in the clear because the alternative
+— a bare 64-character digest — is unreadable when someone is looking at
+`webhook_events` trying to work out what happened at 09:14.
+
+The rejected alternative was keying on `(trigger, uid)` alone. That is stable and
+short, and it silently drops the *second* legitimate change to a booking: a
+prospect who reschedules twice would have the third payload discarded as a
+duplicate of the second.
+
+---
+
+## D40 — The workspace travels in the webhook URL, not in the payload
+
+**`PLAN.md` §0 rule 9 says:** every write is workspace-scoped, enforced by the
+data layer.
+
+**The problem:** a webhook receiver runs before any session exists. The request
+is bytes from Cal.com's servers, and something has to say which tenant those
+bookings belong to.
+
+**Built:** the endpoint is `/api/webhooks/calcom/[token]`, where the token is an
+HMAC-signed value naming the workspace — the same construction the unsubscribe
+link and the tracking pixel already use, extended with a workspace-only arity
+(`signWorkspaceToken`). The settings screen renders the exact URL with a copy
+button.
+
+The alternative was resolving the workspace from the attendee's email address by
+searching leads across every tenant. That is a cross-tenant read on unauthenticated
+input, performed *in order to decide* which tenant the caller is — exactly the
+shape §0 rule 9 exists to forbid. It also fails on the common case of someone
+booking from a personal address.
+
+Two independent things authorise a delivery and neither is trusted alone: the
+Cal.com signature proves the payload came from an account holding the shared
+secret, and the URL token says which workspace it is for. A leaked secret without
+the URL, or the URL without the secret, gets nothing.
+
+Arity keeps the two token families apart: a workspace token has two payload
+parts and `verifyLinkToken` requires three or four, so a booking link's token
+cannot be replayed as a webhook URL or the reverse — before the purpose code is
+even compared.
+
+---
+
+## D41 — Google Calendar event ids are chosen by this system
+
+**`PLAN.md` §0 rule 7 says:** every background job is idempotent — "use
+idempotency keys and unique constraints, not 'check then write'".
+
+**Built:** every event written to Google carries a client-supplied id derived
+from the meeting's uuid (`oe` + the hex digits, which is inside Google's
+base32hex id alphabet). A retried insert therefore collides with the event it
+created last time; Google answers `409`, and the client maps that to a patch of
+the existing event.
+
+This is why `calendar.push` may retry when `gmail.ts` deliberately may not. A
+retried Gmail send delivers a second cold email to a stranger; a retried calendar
+write overwrites one row on the operator's own calendar with identical content.
+
+The same decision solves the **two-way sync loop**. Push writes an event,
+Google's next incremental list reports it as changed, and a handler that cannot
+distinguish its own writes from the operator's pushes again — forever.
+`meetings.googleSyncedAt` records when this system last wrote, and
+`pullCalendarChanges` ignores any remote change whose `updated` timestamp is not
+strictly newer.
+
+`sendUpdates=none` on every write: Cal.com has already emailed the attendee its
+own confirmation, and a prospect who booked once should not receive two
+invitations from two systems.
+
+---
+
+## D42 — A cancellation raises a task and never resumes the sequence
+
+**`PLAN.md` §8 Phase 8's Definition of Done says:** "Cancellation reverts the
+lead stage and reopens follow-up."
+
+**Built:** the lead moves `meeting_scheduled` → `positive`, a task appears
+("They cancelled — offer another time"), and **nothing touches `enrollments`**.
+
+"Reopens follow-up" is read as the operator following up, not as the cold
+sequence restarting. §3.3's stop-on-reply cancelled those enrolments because the
+prospect became a conversation, and cancelling a call does not make them a cold
+lead again. Dropping someone back into an automated drip minutes after they
+cancelled is the most tone-deaf thing this product could do, and it is the kind
+of thing a recipient screenshots.
+
+The stage reversal is deliberately narrow, and it is the **only** reversal in
+the system. Only a lead still sitting at `meeting_scheduled` moves, and only one
+step, to `positive` rather than `replied` — the booking happened, and that
+remains evidence of interest after its cancellation. A lead who has since reached
+`won` is left alone: a deal that closed on the call, followed by the calendar
+entry being tidied up, must not quietly delete a customer.
+
+The integration test asserts this on the `enrollments` rows themselves — status,
+`currentStep` and `nextRunAt` all unchanged — rather than on a log line, because
+a guarantee about what did *not* happen has to be checked against the table.
+
+---
+
+## D43 — The booking link is a merge field, not a prompt variable
+
+**`PLAN.md` §6 says:** prompts are versioned in the database and the
+personalisation service works from stored fields only.
+
+**Built:** `{{bookingLink}}` is added to `MERGE_FIELDS` in
+`campaigns/merge.ts`, and is **not** offered to the AI personalisation prompt.
+
+The seeded `outreach.first_touch` prompt forbids any URL in the first email —
+"the demo goes in the follow-up, only after they say yes." Handing the model a
+booking link is an invitation to put one straight back in, and a rule enforced by
+a paragraph of prompt text is a rule that holds until the next prompt version.
+
+A merge field appears only where an operator typed it, which is the later,
+hand-written follow-up step where a booking link actually belongs. The
+restriction is structural rather than instructional, in the same spirit as
+`render.ts` having no branch that could enqueue a LinkedIn send.
+
+The link is built per *message* rather than per campaign, because the signed
+`metadata[ref]` inside it names one lead — which is what lets a booking made from
+a personal address still resolve to the right prospect.

@@ -25,6 +25,7 @@ const LINKS = [
   { href: "/inbox", label: "Inbox" },
   { href: "/drafts", label: "Drafts" },
   { href: "/tasks", label: "Tasks" },
+  { href: "/meetings", label: "Meetings" },
   { href: "/ai/playground", label: "Playground" },
   { href: "/ai/costs", label: "Usage" },
   { href: "/settings", label: "Sending" },

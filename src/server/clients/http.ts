@@ -93,9 +93,17 @@ export interface HttpClientOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/**
+ * `PATCH` and `DELETE` arrived with Phase 8: Google Calendar's event API is a
+ * REST resource and moving an event is a `PATCH`, not a `POST` to an action
+ * endpoint. They are here rather than in a second client because §0 rule 6
+ * wants one network surface, not one per verb.
+ */
+export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+
 export interface RequestOptions<T> {
   path: string;
-  method?: "GET" | "POST";
+  method?: HttpMethod;
   query?: Record<string, string | number | undefined>;
   body?: string;
   headers?: Record<string, string>;
@@ -244,7 +252,27 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
             throw lastError;
           }
 
-          const payload: unknown = await response.json();
+          // A successful response with no body is normal, not a failure: a
+          // `DELETE` answers 204, and Google's calendar delete answers 204 with
+          // zero bytes. Calling `.json()` on that throws a SyntaxError which the
+          // outer catch would misread as a network fault and retry.
+          const text = await response.text();
+          let payload: unknown;
+          if (text.trim().length === 0) {
+            payload = undefined;
+          } else {
+            try {
+              payload = JSON.parse(text);
+            } catch (cause) {
+              throw new HttpError(
+                `${url} returned a body that is not JSON.`,
+                "invalid_response",
+                { url, status: response.status, attempts: attempt, body: text.slice(0, ERROR_BODY_LIMIT) },
+                { cause },
+              );
+            }
+          }
+
           const parsed = request.schema.safeParse(payload);
           if (!parsed.success) {
             // Not retryable: the provider answered, the answer was the wrong

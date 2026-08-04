@@ -21,6 +21,9 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { aiPrompts, tags, users, workspaces } from "../src/server/db/schema";
 import {
+  BRIEF_SYSTEM_PROMPT,
+  BRIEF_USER_TEMPLATE,
+  BRIEF_VARIABLES,
   CLASSIFY_SYSTEM_PROMPT,
   CLASSIFY_USER_TEMPLATE,
   CLASSIFY_VARIABLES,
@@ -114,6 +117,9 @@ async function main(): Promise<void> {
     // Phase 7 adds `reply.classify` on the same terms: `classify.ts` loads the
     // active version and has no fallback either, so without this row every
     // reply stays unclassified in `/inbox`.
+    //
+    // Phase 8 adds `meeting.brief`, again on the same terms — without it every
+    // booking arrives with no brief and `meeting.brief` dead-letters.
     const insertedPrompts = await tx
       .insert(aiPrompts)
       .values([
@@ -133,6 +139,15 @@ async function main(): Promise<void> {
           systemPrompt: CLASSIFY_SYSTEM_PROMPT,
           userTemplate: CLASSIFY_USER_TEMPLATE,
           variables: CLASSIFY_VARIABLES,
+          active: true,
+        },
+        {
+          workspaceId: workspace.id,
+          name: "meeting.brief",
+          version: 1,
+          systemPrompt: BRIEF_SYSTEM_PROMPT,
+          userTemplate: BRIEF_USER_TEMPLATE,
+          variables: BRIEF_VARIABLES,
           active: true,
         },
       ])

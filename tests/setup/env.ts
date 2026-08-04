@@ -35,6 +35,9 @@ export function applyTestEnv(): void {
   process.env.AUTH_SECRET ??= FAKE_KEY_32;
   process.env.ENCRYPTION_KEY ??= FAKE_KEY_32;
   process.env.UNSUBSCRIBE_SECRET ??= FAKE_KEY_32;
+  // Phase 8's webhook route answers 503 without this, so the integration test
+  // that posts a signed Cal.com delivery needs it present.
+  process.env.CALCOM_WEBHOOK_SECRET ??= "test-calcom-secret";
   process.env.LLM_PROVIDER ??= "ollama";
   process.env.NEXT_PUBLIC_APP_URL ??= "http://localhost:3000";
 }

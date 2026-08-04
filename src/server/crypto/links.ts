@@ -25,12 +25,30 @@ import { serverEnv } from "@/env";
  * a purpose code and up to three uuids at 22 characters each rather than 36.
  */
 
-export type LinkPurpose = "unsubscribe" | "open";
+/**
+ * Purposes that identify **a recipient**: workspace + lead, and optionally the
+ * message that carried the link.
+ */
+export type LinkPurpose = "unsubscribe" | "open" | "booking";
+
+/**
+ * Purposes that identify **a workspace only**.
+ *
+ * `calcom_webhook` is the token in the Cal.com webhook URL. The receiver runs
+ * with no session — Cal.com's servers are the caller — so the tenant has to
+ * travel in the URL, and it must not be guessable or one workspace could post
+ * bookings into another's data. There is no lead in it because the booking that
+ * arrives has not been matched to one yet; that happens after the payload is
+ * read.
+ */
+export type WorkspacePurpose = "calcom_webhook";
 
 /** One character in every URL sent, so it is a code rather than the word. */
-const PURPOSE_CODE: Record<LinkPurpose, string> = {
+const PURPOSE_CODE: Record<LinkPurpose | WorkspacePurpose, string> = {
   unsubscribe: "u",
   open: "o",
+  booking: "b",
+  calcom_webhook: "w",
 };
 
 /**
@@ -165,6 +183,55 @@ export function verifyLinkToken(
 }
 
 /**
+ * Mints a token that names a workspace and nothing else.
+ *
+ * Arity is what keeps the two families apart: a workspace token has two payload
+ * parts and {@link verifyLinkToken} requires three or four, so neither can be
+ * replayed as the other even before the purpose code is compared.
+ */
+export function signWorkspaceToken(
+  purpose: WorkspacePurpose,
+  workspaceId: string,
+  key: Buffer = secret(),
+): string {
+  const payload = [PURPOSE_CODE[purpose], packUuid(workspaceId)].join("~");
+  return `${payload}.${sign(payload, key)}`;
+}
+
+export type WorkspaceVerifyResult =
+  | { ok: true; workspaceId: string }
+  | { ok: false; reason: VerifyFailure };
+
+/** The workspace-only counterpart of {@link verifyLinkToken}. Never throws. */
+export function verifyWorkspaceToken(
+  purpose: WorkspacePurpose,
+  token: string,
+  key: Buffer = secret(),
+): WorkspaceVerifyResult {
+  const separator = token.lastIndexOf(".");
+  if (separator <= 0) return { ok: false, reason: "malformed" };
+
+  const payload = token.slice(0, separator);
+  const provided = Buffer.from(token.slice(separator + 1), "base64url");
+  const expected = Buffer.from(sign(payload, key), "base64url");
+
+  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    return { ok: false, reason: "bad_signature" };
+  }
+
+  const parts = payload.split("~");
+  const [code, workspacePart] = parts;
+
+  if (parts.length !== 2 || !workspacePart) return { ok: false, reason: "malformed" };
+  if (code !== PURPOSE_CODE[purpose]) return { ok: false, reason: "wrong_purpose" };
+
+  const workspaceId = unpackUuid(workspacePart);
+  if (!workspaceId) return { ok: false, reason: "bad_claims" };
+
+  return { ok: true, workspaceId };
+}
+
+/**
  * The absolute URL a recipient clicks to unsubscribe.
  *
  * Absolute because it is going into an email — a relative path resolves
@@ -177,4 +244,18 @@ export function unsubscribeUrl(appUrl: string, claims: LinkClaims, key?: Buffer)
 /** The pixel URL. Only ever embedded when the campaign opted into tracking. */
 export function trackingPixelUrl(appUrl: string, claims: LinkClaims, key?: Buffer): string {
   return new URL(`/api/t/${signLinkToken("open", claims, key)}.gif`, appUrl).toString();
+}
+
+/**
+ * The URL the operator pastes into Cal.com's webhook settings — §8 Phase 8.
+ *
+ * Shown on the settings screen with a copy button. It is a credential in URL
+ * form: anyone holding it can post signed bookings into this workspace, which
+ * is why the Cal.com signature is checked as well and neither alone is trusted.
+ */
+export function calcomWebhookUrl(appUrl: string, workspaceId: string, key?: Buffer): string {
+  return new URL(
+    `/api/webhooks/calcom/${signWorkspaceToken("calcom_webhook", workspaceId, key)}`,
+    appUrl,
+  ).toString();
 }

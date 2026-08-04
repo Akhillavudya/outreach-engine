@@ -41,6 +41,15 @@ export const workspaces = pgTable("workspaces", {
   postalAddress: text(),
   /** §3.3 global kill switch. The worker re-reads this every tick. */
   sendingPaused: boolean().notNull().default(false),
+  /**
+   * The operator's Cal.com booking page — §8 Phase 8.
+   *
+   * Workspace-level rather than per-campaign: it is one person's calendar, and
+   * a per-campaign link would be four places to update when the event type is
+   * renamed. `{{bookingLink}}` in a sequence step renders this with the lead's
+   * details prefilled — see `src/server/meetings/booking-link.ts`.
+   */
+  bookingUrl: text(),
   ...timestamps,
 });
 
@@ -174,6 +183,21 @@ export const mailboxes = pgTable(
     grantedScopes: text(),
     /** Gmail History API cursor for delta sync (Phase 7). */
     historyId: text(),
+    /**
+     * Which Google calendar meetings are written to (Phase 8).
+     *
+     * `primary` is the operator's own calendar and the only sane default; the
+     * column exists so a workspace that keeps client calls on a separate
+     * calendar does not have to fork the code to say so.
+     */
+    calendarId: text().notNull().default("primary"),
+    /**
+     * Google Calendar's incremental-sync cursor — the calendar analogue of
+     * `historyId`. Null until the first sync, and cleared when Google expires
+     * it (410), which forces the bounded full re-list.
+     */
+    calendarSyncToken: text(),
+    calendarSyncedAt: timestamp({ withTimezone: true }),
     dailyCap: integer().notNull().default(50),
     /** §3.3: the ramp is a function of this timestamp, so it cannot be bypassed. */
     warmupStartedAt: timestamp({ withTimezone: true }),

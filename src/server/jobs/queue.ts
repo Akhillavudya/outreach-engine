@@ -6,8 +6,11 @@ import { createBoss, ensureQueues } from "@/worker/boss";
 import { SEND_OPTIONS } from "@/worker/jobs/define";
 import {
   QUEUES,
+  type CalendarPushPayload,
+  type MeetingBriefPayload,
   type MessageRenderPayload,
   type MessageSendPayload,
+  type WebhookCalcomPayload,
 } from "@/worker/queues";
 
 /**
@@ -98,6 +101,57 @@ export async function enqueueMessageRender(
     ...SEND_OPTIONS,
     singletonKey: `message.render:${payload.messageId}`,
     ...(options.startAfter ? { startAfter: options.startAfter } : {}),
+  });
+}
+
+/**
+ * Hands a claimed Cal.com delivery to the worker — §8 Phase 8.
+ *
+ * The singleton key is the `webhookEvents` row, which is already unique per
+ * delivery, so a route handler that somehow ran twice for the same claim still
+ * produces one job. The claim itself is the primary guard; this is the second
+ * one, in the same belt-and-braces spirit as `enqueueMessageSend`.
+ */
+export async function enqueueCalcomWebhook(
+  payload: WebhookCalcomPayload,
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.webhookCalcom, payload, {
+    ...SEND_OPTIONS,
+    singletonKey: `webhook.calcom:${payload.webhookEventId}`,
+  });
+}
+
+/**
+ * Queues one meeting's calendar write.
+ *
+ * Not singleton-keyed on the meeting alone: a booking that is created and then
+ * moved twice in a minute must push all three states, and the last write is the
+ * one that has to win. The event id is derived from the meeting so a repeat is
+ * an overwrite, never a duplicate event.
+ */
+export async function enqueueCalendarPush(
+  payload: CalendarPushPayload,
+): Promise<string | null> {
+  const boss = await producer();
+  return boss.send(QUEUES.calendarPush, payload, SEND_OPTIONS);
+}
+
+/**
+ * Queues one pre-meeting brief.
+ *
+ * Singleton-keyed on the meeting, and more sharply than most: a duplicate brief
+ * is a duplicate LLM call against a free-tier quota (`docs/FREE_TIER.md`).
+ */
+export async function enqueueMeetingBrief(
+  payload: MeetingBriefPayload,
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.meetingBrief, payload, {
+    ...SEND_OPTIONS,
+    singletonKey: `meeting.brief:${payload.meetingId}`,
   });
 }
 

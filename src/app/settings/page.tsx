@@ -1,10 +1,15 @@
 import { redirect } from "next/navigation";
 
+import { clientEnv, serverEnv } from "@/env";
 import { getSession, isGoogleConfigured } from "@/server/auth";
+import { calcomWebhookUrl } from "@/server/crypto/links";
 import { sendCountForDate } from "@/server/db/queries/sending";
 import { getWorkspaceSendingContext } from "@/server/db/queries/workspace";
 import { scopedDb } from "@/server/db/scoped";
 import { canSync } from "@/server/inbox/sync";
+import { canSyncCalendar } from "@/server/meetings/calendar";
+
+import { BookingPanel } from "./booking-panel";
 import { warmupDaysRemaining, warmupState } from "@/server/sending/warmup";
 import { isWithinWindow, nextWindowOpening } from "@/server/sending/window";
 import { localDate } from "@/server/sending/zone";
@@ -113,6 +118,17 @@ export default async function SettingsPage(): Promise<React.JSX.Element> {
         sendingPaused={workspace.sendingPaused}
         postalAddress={workspace.postalAddress}
         timezone={workspace.timezone}
+      />
+
+      <BookingPanel
+        bookingUrl={workspace.bookingUrl}
+        webhookUrl={calcomWebhookUrl(clientEnv.NEXT_PUBLIC_APP_URL, workspaceId)}
+        webhookConfigured={serverEnv().CALCOM_WEBHOOK_SECRET !== undefined}
+        // Null when nothing is connected: "reconnect for calendar access" is
+        // confusing advice to someone who has not connected anything yet.
+        calendarConnected={
+          rows.length === 0 ? null : rows.every((mailbox) => canSyncCalendar(mailbox))
+        }
       />
 
       <section aria-labelledby="mailboxes-heading" className="flex flex-col gap-4">

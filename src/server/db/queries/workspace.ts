@@ -38,6 +38,11 @@ export interface WorkspaceSendingContext {
   /** §3.2: required in the footer of every outbound email. */
   postalAddress: string | null;
   timezone: string;
+  /**
+   * §8 Phase 8's Cal.com link. Read on the send path because `{{bookingLink}}`
+   * is rendered per message from it — see `src/server/meetings/booking-link.ts`.
+   */
+  bookingUrl: string | null;
 }
 
 /**
@@ -60,6 +65,7 @@ export async function getWorkspaceSendingContext(
       sendingPaused: workspaces.sendingPaused,
       postalAddress: workspaces.postalAddress,
       timezone: workspaces.timezone,
+      bookingUrl: workspaces.bookingUrl,
     })
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId))
@@ -84,7 +90,13 @@ export async function setSendingPaused(
 /** §3.2's postal address, and the workspace clock the mailbox defaults to. */
 export async function updateWorkspaceSettings(
   workspaceId: string,
-  values: { postalAddress?: string | null; timezone?: string; name?: string },
+  values: {
+    postalAddress?: string | null;
+    timezone?: string;
+    name?: string;
+    /** Phase 8's Cal.com link. Null clears it. */
+    bookingUrl?: string | null;
+  },
 ): Promise<void> {
   await db
     .update(workspaces)

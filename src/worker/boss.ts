@@ -64,6 +64,17 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     QUEUES.messageRender,
     QUEUES.messageSend,
     QUEUES.mailboxHealthcheck,
+    // Phase 7's two were missing here. `boss.work` creates a queue implicitly in
+    // the worker, which hid it — but the *producer* only ever calls `send`, and
+    // `webhook.calcom` is sent from a Next.js route handler. A queue that exists
+    // only because a worker happened to start first is not a guarantee.
+    QUEUES.mailboxSync,
+    QUEUES.replyClassify,
+    QUEUES.webhookCalcom,
+    QUEUES.calendarPush,
+    QUEUES.calendarSync,
+    QUEUES.meetingBrief,
+    QUEUES.meetingTick,
   ]) {
     await boss.createQueue(name, { deadLetter: QUEUES.deadLetter });
   }

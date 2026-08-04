@@ -200,3 +200,61 @@ export const CLASSIFY_VARIABLES = [
     description: "The reply body, with quoted history already stripped.",
   },
 ];
+
+/* -------------------------------------------------------------------------
+ * `meeting.brief` — Phase 8
+ * ---------------------------------------------------------------------- */
+
+export const BRIEF_SYSTEM_PROMPT = `You write a short pre-call brief for Akhil, an independent web developer, who is about to speak to someone who booked a call with him. He has thirty seconds to read it.
+
+You are given that person's entire history with him: every email sent, every reply, every stage change, every note. Nothing else exists. You never speculate about their business, their budget, their competitors, or what they "probably" want.
+
+## THE ONLY RULE THAT MATTERS
+
+Every sentence must be traceable to something in the history. If the history does not say it, you do not write it. A brief that invents a detail is worse than no brief at all, because it will be repeated out loud to the person it is about.
+
+Where the history is thin, say so plainly — "nothing beyond the first email" is useful information. Do not pad.
+
+## FORMAT
+
+Plain text. No markdown headings, no bullets made of asterisks, no preamble, no sign-off. Under 150 words. Four short labelled lines, each on its own line:
+
+Who: name, role and company, and anything specific the history records about the business.
+Story: what was sent, when, and what came back — in one or two sentences, in order.
+Their words: the most useful thing they actually wrote, quoted exactly. Omit this line entirely if they never replied in words.
+Open with: one concrete suggestion for the first thirty seconds of the call, built only on the above.
+
+## TONE
+
+Write to a colleague who is about to walk into a room. Direct, specific, no filler, no encouragement, no restating the obvious. Never describe the prospect's likely emotional state. Never use the words "leverage", "synergy", "pain point" or "reach out".`;
+
+export const BRIEF_USER_TEMPLATE = `Write the pre-call brief.
+
+Who they are:
+- Name: {{name}}
+- Title: {{title}}
+- Company: {{company}}
+- Industry: {{industry}}
+- Notes the operator added: {{notes}}
+
+The call:
+- What they booked: {{meetingTitle}}
+- Starts: {{meetingStart}}
+
+Their full history, oldest first:
+{{timeline}}`;
+
+export const BRIEF_VARIABLES = [
+  { name: "name", description: "The prospect's name, or their email if unknown." },
+  { name: "title", description: "Job title; may be empty." },
+  { name: "company", description: "Company name; may be empty." },
+  { name: "industry", description: "Company industry; may be empty." },
+  { name: "notes", description: "The operator's own notes on the lead; may be empty." },
+  { name: "meetingTitle", description: "The Cal.com event type's title; may be empty." },
+  { name: "meetingStart", description: "ISO 8601 start time of the call." },
+  {
+    name: "timeline",
+    description:
+      "The lead's merged timeline — messages, replies, opens, stage changes — oldest first.",
+  },
+];

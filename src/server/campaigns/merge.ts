@@ -53,6 +53,20 @@ export const MERGE_FIELDS: readonly MergeFieldSpec[] = [
   { name: "country", description: "Lead's country", fallback: "" },
   { name: "senderName", description: "Your name", fallback: "" },
   { name: "senderEmail", description: "The sending mailbox", fallback: "" },
+  /**
+   * §8 Phase 8. Your Cal.com link with this lead's name and email prefilled and
+   * a signed reference that comes back on the booking webhook.
+   *
+   * Falls back to empty, like every non-name field: a step written before the
+   * link was configured sends without it rather than failing. That is the right
+   * trade for a follow-up — see the module note — but it does mean a sentence
+   * built around the link can read oddly, so the editor's legend says so.
+   */
+  {
+    name: "bookingLink",
+    description: "Your booking link, prefilled for this lead",
+    fallback: "",
+  },
 ] as const;
 
 export type MergeField = (typeof MERGE_FIELDS)[number]["name"];
@@ -142,6 +156,12 @@ export function mergeValuesFor(input: {
   lead: MergeSubject;
   company: { name: string | null; domain: string | null } | null;
   sender: { name: string | null; email: string | null } | null;
+  /**
+   * Built by `buildBookingLink`, not by this function: minting it needs the
+   * HMAC key and the lead's id, and this module is a pure string substituter
+   * that the unit tests call without an environment.
+   */
+  bookingLink?: string | null;
 }): MergeValues {
   const fullName = [input.lead.firstName, input.lead.lastName]
     .filter((part) => part && part.trim().length > 0)
@@ -158,5 +178,6 @@ export function mergeValuesFor(input: {
     country: input.lead.country,
     senderName: input.sender?.name ?? null,
     senderEmail: input.sender?.email ?? null,
+    bookingLink: input.bookingLink ?? null,
   };
 }

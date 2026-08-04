@@ -26,6 +26,16 @@ export const QUEUES = {
   mailboxSync: "mailbox.sync",
   /** §5 `reply.classify`. One reply, one intent. */
   replyClassify: "reply.classify",
+  /** §5 `webhook.calcom`. One claimed delivery, applied. */
+  webhookCalcom: "webhook.calcom",
+  /** §8 Phase 8. One meeting, written to or removed from Google Calendar. */
+  calendarPush: "calendar.push",
+  /** §8 Phase 8, cron. Reads changes made in Google Calendar back. */
+  calendarSync: "calendar.sync",
+  /** §8 Phase 8. One pre-meeting brief. */
+  meetingBrief: "meeting.brief",
+  /** §8 Phase 8, cron. Reminder tasks and post-meeting outcome prompts. */
+  meetingTick: "meeting.tick",
   /**
    * Where a job goes after its retries are exhausted.
    *
@@ -87,6 +97,53 @@ export const replyClassifyPayload = z.object({
 });
 
 export type ReplyClassifyPayload = z.infer<typeof replyClassifyPayload>;
+
+/**
+ * `webhook.calcom`'s payload.
+ *
+ * The delivery has already been claimed and stored by the route handler, so
+ * only its id travels — the payload itself is on `webhookEvents.payload`, where
+ * it is also the diagnostic record if the handler cannot make sense of it.
+ */
+export const webhookCalcomPayload = z.object({
+  workspaceId: z.uuid(),
+  webhookEventId: z.uuid(),
+});
+
+export type WebhookCalcomPayload = z.infer<typeof webhookCalcomPayload>;
+
+/** `calendar.push`'s payload — one meeting, made to match in Google. */
+export const calendarPushPayload = z.object({
+  workspaceId: z.uuid(),
+  meetingId: z.uuid(),
+});
+
+export type CalendarPushPayload = z.infer<typeof calendarPushPayload>;
+
+/** `calendar.sync` serves every workspace from one cron, like `mailbox.sync`. */
+export const calendarSyncPayload = z.object({}).loose();
+
+export type CalendarSyncPayload = z.infer<typeof calendarSyncPayload>;
+
+/**
+ * `meeting.brief`'s payload.
+ *
+ * `force` is what the operator's "write it again" button sets — without it the
+ * job is a no-op for a meeting that already has a brief, which is exactly what
+ * a redelivered job should be.
+ */
+export const meetingBriefPayload = z.object({
+  workspaceId: z.uuid(),
+  meetingId: z.uuid(),
+  force: z.boolean().default(false),
+});
+
+export type MeetingBriefPayload = z.infer<typeof meetingBriefPayload>;
+
+/** `meeting.tick` serves every workspace from one cron. */
+export const meetingTickPayload = z.object({}).loose();
+
+export type MeetingTickPayload = z.infer<typeof meetingTickPayload>;
 
 /** `message.render`'s payload — the same shape and the same reasoning as send. */
 export const messageRenderPayload = z.object({

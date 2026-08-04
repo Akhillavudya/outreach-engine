@@ -43,6 +43,18 @@ export const MAILBOX_SCOPES = [
    * operator's trust — and Google's restricted-scope review.
    */
   "https://www.googleapis.com/auth/gmail.readonly",
+  /**
+   * §8 Phase 8's calendar sync. `calendar.events` rather than the full
+   * `calendar` scope, for the same reason `readonly` was chosen above: this
+   * system writes the events it books and never touches the operator's other
+   * calendars.
+   *
+   * This is the second scope added after Phase 5, and it carries the same
+   * consequence — a mailbox connected before this phase has no calendar access
+   * until it is reconnected once. `grantedScopes` is what lets the settings
+   * screen say so instead of `calendar.sync` finding out as a 403.
+   */
+  "https://www.googleapis.com/auth/calendar.events",
 ] as const;
 
 export interface GoogleTokens {

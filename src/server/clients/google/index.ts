@@ -19,6 +19,19 @@ export {
 } from "./gmail";
 
 export {
+  calendarEventId,
+  CALENDAR_SCOPE,
+  CalendarError,
+  createCalendarClient,
+  type CalendarChanges,
+  type CalendarClient,
+  type CalendarErrorKind,
+  type CalendarEvent,
+  type CalendarEventInput,
+  type ListChangedOptions,
+} from "./calendar";
+
+export {
   createGmailReadClient,
   MAX_PAGE_SIZE,
   type GmailHistoryPage,

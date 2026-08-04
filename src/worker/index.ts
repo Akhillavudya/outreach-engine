@@ -4,7 +4,12 @@ import { serverEnv } from "@/env";
 import { closeDatabase, pingDatabase } from "@/server/db";
 
 import { createBoss, ensureQueues } from "./boss";
+import { calendarPushJob } from "./jobs/calendar-push";
+import { calendarSyncJob } from "./jobs/calendar-sync";
 import { enrollmentTickJob } from "./jobs/enrollment-tick";
+import { meetingBriefJob } from "./jobs/meeting-brief";
+import { meetingTickJob } from "./jobs/meeting-tick";
+import { webhookCalcomJob } from "./jobs/webhook-calcom";
 import { messageRenderJob } from "./jobs/message-render";
 import { messageSendJob } from "./jobs/message-send";
 import { mailboxHealthcheckJob } from "./jobs/mailbox-healthcheck";
@@ -23,10 +28,12 @@ import { QUEUES } from "./queues";
  * Run with `npm run worker`. Deployed as its own always-on service reading the
  * same `DATABASE_URL` as the app.
  *
- * Six of §5's jobs are registered: `enrollment.tick`, `message.render`,
- * `message.send`, `mailbox.healthcheck`, `mailbox.sync` and `reply.classify`.
- * The rest arrive with the phases that need them, and a queue registered here
- * with no producer would be a worker that looks busier than it is.
+ * Eleven jobs are registered: §5's `enrollment.tick`, `message.render`,
+ * `message.send`, `mailbox.healthcheck`, `mailbox.sync`, `reply.classify` and
+ * `webhook.calcom`, plus Phase 8's `calendar.push`, `calendar.sync`,
+ * `meeting.brief` and `meeting.tick`. The rest arrive with the phases that need
+ * them, and a queue registered here with no producer would be a worker that
+ * looks busier than it is.
  */
 
 /** §5's cron for `mailbox.healthcheck`. */
@@ -50,6 +57,24 @@ const MAILBOX_SYNC_CRON = "*/2 * * * *";
  */
 const ENROLLMENT_TICK_CRON = "*/5 * * * *";
 
+/**
+ * §8 Phase 8's cron for `calendar.sync`.
+ *
+ * Five minutes rather than two: a calendar the operator edited by hand is not
+ * urgent in the way an unanswered reply is, and each pass costs one Google
+ * request per mailbox against a shared project quota.
+ */
+const CALENDAR_SYNC_CRON = "*/5 * * * *";
+
+/**
+ * §8 Phase 8's cron for `meeting.tick`.
+ *
+ * Fifteen minutes. Nothing it does is time-critical to the minute — a reminder
+ * for tomorrow's call and a question about this morning's are both equally
+ * useful whenever in the hour they appear.
+ */
+const MEETING_TICK_CRON = "*/15 * * * *";
+
 async function main(): Promise<void> {
   const env = serverEnv();
 
@@ -72,6 +97,11 @@ async function main(): Promise<void> {
   await registerJob(boss, mailboxHealthcheckJob);
   await registerJob(boss, mailboxSyncJob);
   await registerJob(boss, replyClassifyJob);
+  await registerJob(boss, webhookCalcomJob);
+  await registerJob(boss, calendarPushJob);
+  await registerJob(boss, calendarSyncJob);
+  await registerJob(boss, meetingBriefJob);
+  await registerJob(boss, meetingTickJob);
 
   // Idempotent: pg-boss upserts the schedule by queue name, so a redeploy
   // replaces it rather than accumulating duplicates.
@@ -81,6 +111,8 @@ async function main(): Promise<void> {
   // every window decision inside it is evaluated in the lead's or the mailbox's
   // timezone. A cron in local time would only add a second place to be wrong.
   await boss.schedule(QUEUES.enrollmentTick, ENROLLMENT_TICK_CRON, {}, { tz: "UTC" });
+  await boss.schedule(QUEUES.calendarSync, CALENDAR_SYNC_CRON, {}, { tz: "UTC" });
+  await boss.schedule(QUEUES.meetingTick, MEETING_TICK_CRON, {}, { tz: "UTC" });
 
   logger.info("worker started", {
     concurrency: env.WORKER_CONCURRENCY,
@@ -91,6 +123,11 @@ async function main(): Promise<void> {
       QUEUES.mailboxHealthcheck,
       QUEUES.mailboxSync,
       QUEUES.replyClassify,
+      QUEUES.webhookCalcom,
+      QUEUES.calendarPush,
+      QUEUES.calendarSync,
+      QUEUES.meetingBrief,
+      QUEUES.meetingTick,
     ],
     nodeEnv: env.NODE_ENV,
   });

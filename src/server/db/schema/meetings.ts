@@ -41,14 +41,42 @@ export const meetings = pgTable(
       .notNull()
       .references(() => leads.id, { onDelete: "cascade" }),
     provider: meetingProvider().notNull(),
-    /** The booking id at the provider. Unique per provider per workspace. */
+    /**
+     * The booking id at the provider. Unique per provider per workspace.
+     *
+     * A reschedule mints a *new* uid at Cal.com and names the old one as
+     * `rescheduleUid`. This column follows the chain to the newest uid rather
+     * than opening a second row, so one booking that moved twice is still one
+     * meeting — see `src/server/meetings/apply.ts`.
+     */
     externalId: text().notNull(),
+    /** The event type's title, e.g. "30 min intro". Shown on `/meetings`. */
+    title: text(),
     startAt: timestamp({ withTimezone: true }).notNull(),
     endAt: timestamp({ withTimezone: true }).notNull(),
     attendeeEmail: citext(),
     status: meetingStatus().notNull().default("scheduled"),
     googleEventId: text(),
+    /**
+     * When the Google event was last written *by us*.
+     *
+     * Two-way sync loops without this: our push updates the event, Google's
+     * next incremental list reports it as changed, and a handler that cannot
+     * tell its own write from the operator's pushes again. `calendar.sync`
+     * ignores any remote change not newer than this.
+     */
+    googleSyncedAt: timestamp({ withTimezone: true }),
     bookingUrl: text(),
+    /**
+     * The pre-meeting brief — §8 Phase 8: "Pre-meeting brief generated from the
+     * lead's timeline."
+     *
+     * Stored rather than generated on view: it is an LLM call with a cost
+     * logged to `aiGenerations`, and re-running it every time the page renders
+     * would bill the operator for scrolling.
+     */
+    brief: text(),
+    briefGeneratedAt: timestamp({ withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -62,6 +90,8 @@ export const meetings = pgTable(
     ),
     index("meetings_lead_idx").on(t.leadId),
     index("meetings_workspace_start_idx").on(t.workspaceId, t.startAt),
+    // `calendar.sync` arrives holding a Google event id and nothing else.
+    index("meetings_google_event_idx").on(t.workspaceId, t.googleEventId),
   ],
 );
 
@@ -79,6 +109,15 @@ export const tasks = pgTable(
      * would have to guess which of the lead's messages it meant.
      */
     messageId: uuid().references(() => messages.id, { onDelete: "cascade" }),
+    /**
+     * The meeting this task is about, where there is one — Phase 8's reminder,
+     * outcome and cancellation tasks.
+     *
+     * Separate from `messageId` rather than a polymorphic `(entity, entityId)`
+     * pair, because the unique index below has to be a real constraint and a
+     * polymorphic key cannot carry a foreign key or cascade a delete.
+     */
+    meetingId: uuid().references(() => meetings.id, { onDelete: "cascade" }),
     /** e.g. `review_draft`, `send_linkedin`, `send_whatsapp`, `add_context`. */
     type: text().notNull(),
     title: text().notNull(),
@@ -90,11 +129,19 @@ export const tasks = pgTable(
     index("tasks_workspace_idx").on(t.workspaceId),
     index("tasks_lead_idx").on(t.leadId),
     index("tasks_message_idx").on(t.messageId),
+    index("tasks_meeting_idx").on(t.meetingId),
     // §0 rule 7: `message.render` runs twice and must not mint a second task.
     // Idempotent by constraint, not by check-then-write.
     uniqueIndex("tasks_message_type_key")
       .on(t.messageId, t.type)
       .where(sql`message_id is not null`),
+    // The same guarantee for meetings, and it is load-bearing in a way the
+    // message one is not: `meeting.tick` runs every fifteen minutes over the
+    // *same* meeting for a day before the call. Without this it would mint a
+    // reminder task on every pass.
+    uniqueIndex("tasks_meeting_type_key")
+      .on(t.meetingId, t.type)
+      .where(sql`meeting_id is not null`),
     // The operator's queue: open tasks, soonest first.
     index("tasks_open_idx")
       .on(t.workspaceId, t.dueAt)

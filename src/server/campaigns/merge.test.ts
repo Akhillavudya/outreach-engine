@@ -125,4 +125,32 @@ describe("mergeValuesFor", () => {
     expect(built["fullName"]).toBeNull();
     expect(renderMergeTemplate("Hi {{fullName}},", built)).toBe("Hi there,");
   });
+
+  it("carries the booking link through when one was built", () => {
+    const built = mergeValuesFor({
+      lead: { firstName: "Sam", lastName: null, title: null, city: null, country: null },
+      company: null,
+      sender: null,
+      bookingLink: "https://cal.com/akhil/30min?email=sam%40acme.com",
+    });
+
+    expect(renderMergeTemplate("Grab a slot: {{bookingLink}}", built)).toBe(
+      "Grab a slot: https://cal.com/akhil/30min?email=sam%40acme.com",
+    );
+  });
+
+  it("renders {{bookingLink}} as nothing when no link is configured", () => {
+    // §8 Phase 8: a step written before the link was set sends without it
+    // rather than failing. A missing merge *value* never breaks a send — only
+    // an unknown merge *field* does.
+    const built = mergeValuesFor({
+      lead: { firstName: "Sam", lastName: null, title: null, city: null, country: null },
+      company: null,
+      sender: null,
+      bookingLink: null,
+    });
+
+    expect(built["bookingLink"]).toBeNull();
+    expect(renderMergeTemplate("Book here: {{bookingLink}}", built)).toBe("Book here: ");
+  });
 });

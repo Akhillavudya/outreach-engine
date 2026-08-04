@@ -1,6 +1,8 @@
 import { generateForLead } from "@/server/ai/personalise";
 import type { LlmProvider } from "@/server/clients/llm";
+import { getWorkspaceSendingContext } from "@/server/db/queries/workspace";
 import type { ScopedDb } from "@/server/db/scoped";
+import { buildBookingLink } from "@/server/meetings/booking-link";
 import type { TenantRow } from "@/server/db/tenancy";
 import { isUniqueViolation } from "@/server/leads/repository";
 import { resolveSendingMailbox } from "@/server/sending/mailbox";
@@ -158,6 +160,18 @@ export async function renderMessage(
         },
         company: await loadCompany(data, lead.companyId),
         sender: await loadSender(data, campaign.mailboxId),
+        // §8 Phase 8. Built per message rather than per campaign because the
+        // token inside it names this lead — see `meetings/booking-link.ts`.
+        bookingLink: buildBookingLink({
+          bookingUrl: (await getWorkspaceSendingContext(data.workspaceId)).bookingUrl,
+          workspaceId: data.workspaceId,
+          lead: {
+            id: lead.id,
+            firstName: lead.firstName,
+            lastName: lead.lastName,
+            email: lead.email,
+          },
+        }),
       });
 
       subject = renderMergeTemplate(step.subjectTemplate ?? "", values);
