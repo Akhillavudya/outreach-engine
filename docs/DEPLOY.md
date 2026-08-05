@@ -77,16 +77,23 @@ No trailing slash. `https://`, not `http://`.
 
 ## 1. Database — Neon
 
-**Region: Mumbai (`ap-south-1`).** Pick it deliberately — every other piece is
-matched to it. Vercel puts new projects in Washington (`iad1`) by default, which
-would send every page render across the world and back for its queries; this
-repository's `vercel.json` pins functions to `bom1` instead. The Hobby plan
-allows exactly one region, so this is the choice, not a preference. If you host
-the database elsewhere, change `vercel.json` to match it.
+**Region: Singapore (`ap-southeast-1`), and Postgres 16.** Both are deliberate.
 
-1. Sign up at <https://neon.tech> and create a project. Pick the region closest
-   to where the worker will run (Fly's `bom` is Mumbai; match it if you can — the
-   worker talks to the database constantly, the app much less).
+Neon offers no Indian region — the list is US East/West, Singapore, Sydney,
+Frankfurt, London and São Paulo — so Singapore is the closest to an operator in
+India, and everything else is matched to it. Vercel puts new projects in
+Washington (`iad1`) by default, which would put a transcontinental round trip
+behind every query on every server-rendered page; this repository's
+`vercel.json` pins functions to `sin1` instead. The Hobby plan allows exactly
+one region, so that is the choice rather than a preference. Host the database
+somewhere else and `vercel.json` has to move with it.
+
+Postgres 16 matches `docker-compose.yml`, so development, CI and production run
+the same major version. Neon will offer 18; nothing here needs it, and version
+parity is worth more than a version number.
+
+1. Sign up at <https://neon.tech> and create a project, with the region and
+   Postgres version above.
 2. From the dashboard, copy **two** connection strings:
    - the **pooled** one (it has `-pooler` in the host) → `DATABASE_URL`
    - the **direct** one → `DIRECT_DATABASE_URL`
