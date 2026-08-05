@@ -5,13 +5,27 @@ tiers instead. This file records what was swapped, why, and what the swap costs
 in capability — so the decision can be reversed deliberately rather than
 rediscovered.
 
-Nothing in the table below requires a credit card — with one exception, and it
-is the one you cannot skip. **Fly.io now asks for a card at signup** even to run
-inside its free allowances. The worker has to live on something always-on, so
-this is a real cost of deploying: either a card on Fly, or an equivalent
-always-on host of your choosing. Nothing about the worker is Fly-specific
-(`Dockerfile.worker` is a plain Node image), so substituting is a deploy
-decision, not a code change.
+Nothing in the table below requires a credit card. **Hosting the worker does**,
+and that is the one genuinely unsolved line item — see below.
+
+## Where the worker runs
+
+The worker is a long-lived process (`src/worker/index.ts`): it holds pg-boss's
+cron schedules, and its tightest one is a two-minute mailbox sync. It serves no
+HTTP, so anything that sleeps until a request arrives cannot host it. Checked
+2026-08-05:
+
+| Host | Verdict |
+| --- | --- |
+| **Fly.io** | **No longer free.** Free allowances were withdrawn for new organisations in 2024; new accounts get a 2-VM-hour / 7-day trial, then a card is required. A `shared-cpu-1x` 256 MB machine is roughly $2/month, ~$5 in practice. |
+| **Koyeb** | **Ruled out.** The free instance sleeps after an hour without traffic, and the free plan excludes Worker Services outright. |
+| **Render** | Free tier is web services only, and they spin down when idle. Background workers are paid. |
+| **Oracle Cloud Always Free** | The only genuinely free always-on option. An Ampere A1 ARM VM, free with no expiry; a card is taken for identity checks but not charged unless you upgrade. Costs are non-monetary: signup is often refused for capacity, the A1 allowance halved to 2 OCPU / 12 GB in June 2026, and idle instances can be reclaimed. You administer the box. |
+| **Your own machine** | `npm run worker` against the production `DATABASE_URL`. Free and immediate, and correct for a first end-to-end test. Not a deployment: nothing sends while the machine is asleep. Messages queue and wait, so this is safe — just paused. |
+
+Nothing about the worker is host-specific — `Dockerfile.worker` is a plain Node
+image and runs on ARM unchanged — so this is a deploy decision, not a code
+change, and it can be revisited without touching the application.
 
 | `PLAN.md` says       | Used instead                                     | Why                                                                                                                            |
 | -------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
