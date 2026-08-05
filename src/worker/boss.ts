@@ -75,6 +75,13 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     QUEUES.calendarSync,
     QUEUES.meetingBrief,
     QUEUES.meetingTick,
+    // Phase 9's was missing here too, and this one is fatal rather than latent:
+    // `src/worker/index.ts` puts `metrics.rollup` on a cron, and `boss.schedule`
+    // against a queue that does not exist throws "Queue metrics.rollup not
+    // found" — so the worker died during start-up and no job of any kind ran.
+    // The producer needs it as well: `/analytics`'s Refresh button sends to this
+    // queue from the Next.js app.
+    QUEUES.metricsRollup,
   ]) {
     await boss.createQueue(name, { deadLetter: QUEUES.deadLetter });
   }
