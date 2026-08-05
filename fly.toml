@@ -35,7 +35,7 @@ primary_region = "bom"          # Mumbai — nearest to the operator (§1)
   processes = ["app"]
 
 [processes]
-  app = "npx tsx --conditions=react-server scripts/worker.ts"
+  app = "npx tsx --conditions=react-server scripts/worker.mts"
 
 # Never scale to zero. Everything this process exists to do is scheduled:
 # `enrollment.tick` every 5 minutes, `mailbox.sync` every 2. A worker that

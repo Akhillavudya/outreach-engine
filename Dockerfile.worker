@@ -50,4 +50,4 @@ USER node
 # and talks out to Google. Fly's health check is process-level (`fly.toml`).
 
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["npx", "tsx", "--conditions=react-server", "scripts/worker.ts"]
+CMD ["npx", "tsx", "--conditions=react-server", "scripts/worker.mts"]
