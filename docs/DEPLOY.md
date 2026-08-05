@@ -199,12 +199,42 @@ Keep the client ID and secret — they go into **both** Vercel and Fly.
 **What Vercel cannot do:** run the worker. Serverless functions are killed when
 the response ends, and a scheduled job that is killed halfway through a send is
 exactly the failure this system must not have — an email delivered and not
-recorded is an email sent twice. Hence Fly.
+recorded is an email sent twice. So the worker needs a process that stays alive.
+Where that process lives is a deploy decision and nothing more.
 
 ---
 
-## 4. Worker — Fly.io
+## 4. Worker
 
+Two options. Both run the identical code against the identical database, so
+starting with A and moving to B later changes nothing about the system — the
+worker holds no state of its own. See `docs/FREE_TIER.md` for why the shortlist
+is this short.
+
+### Option A — your own machine (free, and correct for the first send)
+
+Nothing to install, nothing to sign up for. Put the **production** values in
+`.env.production.local` (gitignored, same keys as the secrets block below) and:
+
+```bash
+npm run worker:prod
+```
+
+That flag-loads `.env.production.local` ahead of `.env.local`, so the worker
+talks to Neon while `npm run dev` still talks to local Docker Postgres. The
+precedence is deliberate and documented in `scripts/load-env.ts` — real
+environment variables win, and `--env-file` sets them before the loader runs.
+
+The honest limitation: when the machine sleeps, the worker stops. That is safe
+rather than damaging. Messages stay queued in Postgres and go out on the next
+start; sending windows and daily caps are evaluated at send time, not at
+enrolment, so nothing is skipped and nothing floods when it resumes. What you
+lose is timeliness — a reply sitting unnoticed, a follow-up going out late.
+Fine for a test, not a place to leave a live campaign.
+
+### Option B — Fly.io (~$2–5/month)
+
+Fly withdrew its free allowances for new organisations, so this one costs money.
 The repository already contains `Dockerfile.worker`, `.dockerignore` and
 `fly.toml`. Change `app` in `fly.toml` to a name of your own first — app names
 are globally unique on Fly.
@@ -214,8 +244,6 @@ are globally unique on Fly.
 fly auth login
 fly launch --no-deploy   # accept the existing fly.toml when asked
 ```
-
-Set the secrets. The worker needs **more** than you might expect:
 
 ```bash
 fly secrets set \
@@ -230,7 +258,9 @@ fly secrets set \
   SENTRY_DSN='<optional>'
 ```
 
-Every one of those is required, and two of them are surprising:
+### What the worker needs, either way
+
+Every variable in that block is required, and two of them are surprising:
 
 - **`NEXT_PUBLIC_APP_URL`** — the worker does not serve pages, but `src/env.ts`
   validates the client environment at module load, so *any* import of `@/env`
@@ -246,16 +276,13 @@ Every one of those is required, and two of them are surprising:
 wrote. A mismatch shows up as every send failing to decrypt, not as a startup
 error.
 
-Then:
+On Fly, then: `fly deploy` and `fly logs`.
 
-```bash
-fly deploy
-fly logs
-```
-
-Healthy startup looks like a few JSON lines ending in a `worker started` message
-with the queue names it registered. Then reload `/api/health` on the app — the
-`queue` component should now be `ok`.
+Healthy startup looks the same in either place — a few JSON lines ending in a
+`worker started` message listing the queues it registered. Then reload
+`/api/health` on the app: the `queue` component should now be `ok`. That check
+reads pg-boss's own tables, so it goes green for a worker on your laptop exactly
+as it does for one on Fly. It is the proof that the two halves found each other.
 
 **`fly.toml` in one paragraph:** exactly one machine, no public HTTP service (the
 worker listens on nothing — giving a process that holds decrypted OAuth tokens a

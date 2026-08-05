@@ -28,6 +28,7 @@
     "bench:analytics": "tsx --conditions=react-server scripts/bench-analytics.ts",
     "loadtest": "tsx --conditions=react-server scripts/load-test.ts",
     "worker": "tsx --conditions=react-server scripts/worker.ts",
+    "worker:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/worker.ts",
     "worker:watch": "tsx watch --conditions=react-server scripts/worker.ts",
     "verify": "npm run lint && npm run typecheck && npm run build && npm run test"
   },
