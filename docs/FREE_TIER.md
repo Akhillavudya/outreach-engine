@@ -5,7 +5,13 @@ tiers instead. This file records what was swapped, why, and what the swap costs
 in capability — so the decision can be reversed deliberately rather than
 rediscovered.
 
-Nothing in the table below requires a credit card.
+Nothing in the table below requires a credit card — with one exception, and it
+is the one you cannot skip. **Fly.io now asks for a card at signup** even to run
+inside its free allowances. The worker has to live on something always-on, so
+this is a real cost of deploying: either a card on Fly, or an equivalent
+always-on host of your choosing. Nothing about the worker is Fly-specific
+(`Dockerfile.worker` is a plain Node image), so substituting is a deploy
+decision, not a code change.
 
 | `PLAN.md` says       | Used instead                                     | Why                                                                                                                            |
 | -------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |

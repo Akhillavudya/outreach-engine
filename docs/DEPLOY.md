@@ -118,27 +118,47 @@ request after a deploy may be slow, and that is not a fault.
 Both deploys use the same OAuth client. Do this before Vercel, because Vercel
 needs the two values it produces.
 
-1. <https://console.cloud.google.com/apis/credentials> → create a project.
-2. **Enable the Gmail API** on that project. Skipping this is the single most
-   common failure: sign-in works, connecting a mailbox appears to work, and then
-   every send returns 403.
-3. Create an **OAuth client ID** of type *Web application*. Register **both**
+1. **Sign in as the Google Workspace account that owns the sending domain**, not
+   a personal Gmail — the next step depends on it. Then
+   <https://console.cloud.google.com/apis/credentials> → create a project.
+2. **Enable the Gmail API _and_ the Google Calendar API** on that project.
+   Skipping either is the most common failure, and it is silent: sign-in works,
+   connecting a mailbox appears to work, and then every send returns 403 (Gmail)
+   or every booking fails to reach your calendar (Calendar).
+3. On the OAuth consent screen, set **User type: Internal**.
+
+   This is the step worth getting right, and it is only available because the
+   project belongs to a Workspace org. Internal means:
+
+   - **No Google verification review**, even though `gmail.readonly` is a
+     restricted scope.
+   - **No test-user list** to maintain.
+   - **No 7-day refresh-token expiry.** This is the real prize. An *External*
+     client left in "Testing" publishing status has its refresh tokens revoked
+     by Google after seven days — so the mailbox silently disconnects every
+     week, and `mailbox.sync` and every scheduled send stop until someone
+     presses Connect again. It looks exactly like a bug in this system and is
+     not one.
+
+   If you ever must use **External**, publishing status has to move to **In
+   production** to escape that 7-day window — which for restricted scopes means
+   submitting for verification. Prefer Internal.
+
+4. Create an **OAuth client ID** of type *Web application*. Register **both**
    redirect URIs against your real domain:
 
    ```
    https://YOUR_DOMAIN/api/auth/callback/google      ← login (identity only)
-   https://YOUR_DOMAIN/api/mailboxes/google/callback ← mailbox (Gmail access)
+   https://YOUR_DOMAIN/api/mailboxes/google/callback ← mailbox (Gmail + Calendar)
    ```
 
    Two URIs because the grants are separate and incremental: signing in asks for
-   your identity, and connecting a mailbox asks for `gmail.send` +
-   `gmail.readonly` on top, only when you press Connect in Settings.
+   your identity, and connecting a mailbox asks for `gmail.send`,
+   `gmail.readonly` and `calendar.events` on top, only when you press Connect in
+   Settings.
 
-4. On the consent screen, add yourself as a **test user**. `gmail.readonly` is a
-   restricted scope. An unverified client may still use it, but only for accounts
-   listed there. Without that scope nothing is ever read back: no reply
-   detection, no bounce handling, no out-of-office. Sending still works, which is
-   what makes this failure quiet and expensive.
+   Add the `http://localhost:3000` pair as well if you also want to run the app
+   locally against the same client. One client can hold both.
 
 Keep the client ID and secret — they go into **both** Vercel and Fly.
 
@@ -267,9 +287,16 @@ Meetings arrive as signed webhooks; the receiver refuses unsigned ones.
 In order, on the live site:
 
 1. Sign in with Google.
-2. **/settings → Mailboxes → Connect.** Grant the Gmail scopes. The row should
-   show connected with a daily cap and a warm-up day count.
-3. Import a handful of leads — your own addresses.
+2. **/settings → set the workspace postal address.** Do this before anything
+   else. §3.2 makes the CAN-SPAM footer mandatory, so a workspace without one
+   fails *every* send with a `FooterError` (`src/server/sending/send.ts:359`) —
+   recorded as a failed message with a fixable reason, not a crash, but nothing
+   goes out until it is set.
+3. **/settings → Mailboxes → Connect.** Grant the Gmail and Calendar scopes. The
+   row should show connected with a daily cap and a warm-up day count. Check the
+   granted-scopes line names calendar as well — if it does not, the consent
+   screen was missing the Calendar API and bookings will not sync.
+4. Import a handful of leads — your own addresses.
 4. Build a campaign, enrol those leads, and let it send. First delivery is within
    about five minutes: `enrollment.tick` runs on that schedule.
 5. Reply to one of them from the receiving account. Within two minutes
