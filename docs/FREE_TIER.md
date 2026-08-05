@@ -8,6 +8,30 @@ rediscovered.
 Nothing in the table below requires a credit card. **Hosting the worker does**,
 and that is the one genuinely unsolved line item — see below.
 
+## The Neon compute budget decides when the worker may run
+
+Neon's free plan is 0.5 GB of storage and **100 CU-hours per project per month**.
+The compute suspends after five minutes without a query and cannot be told not
+to. At the free plan's floor of 0.25 CU that budget is about 400 running hours a
+month, against roughly 730 hours in a month.
+
+The worker polls Postgres continuously — that is how pg-boss both picks up jobs
+and evaluates its cron schedules — so a worker left running never lets the
+compute suspend. Left on 24/7 it exhausts the month's budget in about **17 days**,
+and Neon then suspends the compute until the next billing period. Data is safe;
+the application simply stops.
+
+Raising the polling interval does not help. Anything under five minutes keeps
+the compute awake regardless, and anything over five minutes gives up the
+two-minute reply detection that `mailbox.sync` exists to provide.
+
+So the constraint is when the worker runs, not how it is written: **about ten
+hours a day fits comfortably** (10 × 30 × 0.25 = 75 CU-hours). That happens to
+match how the system is meant to operate anyway — sending windows are business
+hours, and a worker on the operator's own machine is on during the working day
+and off overnight. Running it around the clock is what does not fit, and that
+only becomes necessary alongside a paid database.
+
 ## Where the worker runs
 
 The worker is a long-lived process (`src/worker/index.ts`): it holds pg-boss's
