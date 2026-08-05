@@ -77,6 +77,13 @@ No trailing slash. `https://`, not `http://`.
 
 ## 1. Database — Neon
 
+**Region: Mumbai (`ap-south-1`).** Pick it deliberately — every other piece is
+matched to it. Vercel puts new projects in Washington (`iad1`) by default, which
+would send every page render across the world and back for its queries; this
+repository's `vercel.json` pins functions to `bom1` instead. The Hobby plan
+allows exactly one region, so this is the choice, not a preference. If you host
+the database elsewhere, change `vercel.json` to match it.
+
 1. Sign up at <https://neon.tech> and create a project. Pick the region closest
    to where the worker will run (Fly's `bom` is Mumbai; match it if you can — the
    worker talks to the database constantly, the app much less).
