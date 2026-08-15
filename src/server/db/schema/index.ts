@@ -11,6 +11,7 @@
 export * from "./_shared";
 export * from "./identity";
 export * from "./prospects";
+export * from "./instagram";
 export * from "./campaigns";
 export * from "./ai";
 export * from "./messaging";

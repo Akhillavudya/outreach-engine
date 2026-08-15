@@ -7,6 +7,7 @@ import { SEND_OPTIONS } from "@/worker/jobs/define";
 import {
   QUEUES,
   type CalendarPushPayload,
+  type InstagramScrapePayload,
   type MeetingBriefPayload,
   type MessageRenderPayload,
   type MessageSendPayload,
@@ -174,6 +175,38 @@ export async function enqueueMetricsRollup(): Promise<string | null> {
     {},
     { ...SEND_OPTIONS, singletonKey: "metrics.rollup" },
   );
+}
+
+/**
+ * Queues one Instagram prospect search.
+ *
+ * Singleton-keyed on the run row, so a double-clicked button produces one
+ * scrape. That guard matters more here than on most queues: the duplicate would
+ * not merely waste work, it would double this machine's request rate at a
+ * search engine that responds to exactly that by serving a CAPTCHA.
+ *
+ * Two options depart from {@link SEND_OPTIONS}, and both are about what a retry
+ * means for a browser rather than for an HTTP call:
+ *
+ *  - `retryLimit: 1`. The default five attempts suit a transient API failure.
+ *    The realistic failures here are a missing Chromium and an engine that has
+ *    decided to challenge this IP, and neither is different on the fifth
+ *    attempt than the first. One retry covers a genuine blip; more just delays
+ *    the operator reading the reason on the page.
+ *  - `expireInSeconds: 1800`. Ten pages paced four seconds apart, each a real
+ *    page load, does not fit in the ten minutes a send is allowed.
+ */
+export async function enqueueInstagramScrape(
+  payload: InstagramScrapePayload,
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.instagramScrape, payload, {
+    ...SEND_OPTIONS,
+    retryLimit: 1,
+    expireInSeconds: 1_800,
+    singletonKey: `instagram.scrape:${payload.runId}`,
+  });
 }
 
 /**

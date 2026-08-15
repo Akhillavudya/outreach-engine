@@ -8,6 +8,7 @@ import { createBoss, ensureQueues } from "./boss";
 import { calendarPushJob } from "./jobs/calendar-push";
 import { calendarSyncJob } from "./jobs/calendar-sync";
 import { enrollmentTickJob } from "./jobs/enrollment-tick";
+import { instagramScrapeJob } from "./jobs/instagram-scrape";
 import { meetingBriefJob } from "./jobs/meeting-brief";
 import { meetingTickJob } from "./jobs/meeting-tick";
 import { webhookCalcomJob } from "./jobs/webhook-calcom";
@@ -30,12 +31,17 @@ import { QUEUES } from "./queues";
  * Run with `npm run worker`. Deployed as its own always-on service reading the
  * same `DATABASE_URL` as the app.
  *
- * Twelve jobs are registered: §5's `enrollment.tick`, `message.render`,
+ * Thirteen jobs are registered: §5's `enrollment.tick`, `message.render`,
  * `message.send`, `mailbox.healthcheck`, `mailbox.sync`, `reply.classify`,
  * `webhook.calcom` and `metrics.rollup`, plus Phase 8's `calendar.push`,
- * `calendar.sync`, `meeting.brief` and `meeting.tick`. The rest arrive with the
- * phases that need them, and a queue registered here with no producer would be
- * a worker that looks busier than it is.
+ * `calendar.sync`, `meeting.brief` and `meeting.tick`, plus `instagram.scrape`.
+ * The rest arrive with the phases that need them, and a queue registered here
+ * with no producer would be a worker that looks busier than it is.
+ *
+ * `instagram.scrape` is the one job that constrains where this process can run:
+ * it drives Playwright, so the worker needs a machine with Chromium. That is
+ * already true of the laptop this runs on, and is why `Dockerfile.worker`'s
+ * Alpine base would not do.
  */
 
 /** §5's cron for `mailbox.healthcheck`. */
@@ -123,6 +129,7 @@ async function main(): Promise<void> {
   await registerJob(boss, meetingBriefJob);
   await registerJob(boss, meetingTickJob);
   await registerJob(boss, metricsRollupJob);
+  await registerJob(boss, instagramScrapeJob);
 
   // Idempotent: pg-boss upserts the schedule by queue name, so a redeploy
   // replaces it rather than accumulating duplicates.
@@ -151,6 +158,7 @@ async function main(): Promise<void> {
       QUEUES.meetingBrief,
       QUEUES.meetingTick,
       QUEUES.metricsRollup,
+      QUEUES.instagramScrape,
     ],
     nodeEnv: env.NODE_ENV,
   });

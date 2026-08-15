@@ -22,6 +22,9 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/leads", label: "Leads" },
   { href: "/campaigns", label: "Campaigns" },
+  // A channel of its own, sitting beside the email surfaces rather than inside
+  // them: nothing on it shares a table, a prompt or a send path with email.
+  { href: "/instagram", label: "Instagram" },
   { href: "/inbox", label: "Inbox" },
   { href: "/drafts", label: "Drafts" },
   { href: "/tasks", label: "Tasks" },

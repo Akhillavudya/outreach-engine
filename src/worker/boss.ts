@@ -82,6 +82,9 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     // The producer needs it as well: `/analytics`'s Refresh button sends to this
     // queue from the Next.js app.
     QUEUES.metricsRollup,
+    // Sent from a Server Action on /instagram, so the producer needs it to
+    // exist even on a deploy where the worker has never started.
+    QUEUES.instagramScrape,
   ]) {
     await boss.createQueue(name, { deadLetter: QUEUES.deadLetter });
   }

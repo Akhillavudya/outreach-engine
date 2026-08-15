@@ -39,6 +39,14 @@ export const QUEUES = {
   /** §5 `metrics.rollup`, cron. Rebuilds the analytics materialised view. */
   metricsRollup: "metrics.rollup",
   /**
+   * One Instagram prospect search, driven from `/instagram`.
+   *
+   * The only job here that needs a real browser, which is precisely why it is a
+   * job at all: the page that starts it runs on Vercel, where Chromium cannot
+   * exist, and the worker runs on a machine where it does.
+   */
+  instagramScrape: "instagram.scrape",
+  /**
    * Where a job goes after its retries are exhausted.
    *
    * §5: "then dead-letter with a Sentry alert." A single dead-letter queue for
@@ -158,6 +166,21 @@ export type MeetingTickPayload = z.infer<typeof meetingTickPayload>;
 export const metricsRollupPayload = z.object({}).loose();
 
 export type MetricsRollupPayload = z.infer<typeof metricsRollupPayload>;
+
+/**
+ * `instagram.scrape`'s payload.
+ *
+ * Only the run id travels, not the search terms. They are already on the
+ * `instagram_scrape_runs` row — which the handler has to read anyway to report
+ * progress back — and duplicating them into the payload would create two
+ * answers to "what was this run searching for?" that a retry could disagree on.
+ */
+export const instagramScrapePayload = z.object({
+  workspaceId: z.uuid(),
+  runId: z.uuid(),
+});
+
+export type InstagramScrapePayload = z.infer<typeof instagramScrapePayload>;
 
 /** `message.render`'s payload — the same shape and the same reasoning as send. */
 export const messageRenderPayload = z.object({

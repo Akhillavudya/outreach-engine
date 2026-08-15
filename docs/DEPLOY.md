@@ -116,9 +116,35 @@ parity is worth more than a version number.
    You should see each migration named as it applies. Run it again — it should
    say there is nothing to do. That is the check that it worked.
 
-4. Do **not** run `npm run db:seed` against production. It creates a demo
-   workspace with fabricated leads (`PLAN.md` §0 rule 5); it exists for local
-   development only.
+4. Do **not** run `npm run db:seed` against production. It is keyed to a
+   workspace with the slug `dev` and creates that workspace, an owner and tags
+   if they are missing — so against production it silently makes a *second*
+   workspace and puts everything in there. It exists for local development only.
+
+5. **Seed the prompts** — after you have signed in once, which is what creates
+   your real workspace:
+
+   ```bash
+   npm run db:seed-prompts:prod
+   ```
+
+   Do not skip this. `outreach.first_touch`, `reply.classify` and
+   `meeting.brief` are loaded from the `aiPrompts` table at runtime and none of
+   them has a code fallback (`PLAN.md` §6: "never inline a prompt string in
+   code"). Without these rows the app looks healthy and sends mail normally,
+   then fails only on the paths that need a model:
+
+   ```
+   PromptError: No active version of the “reply.classify” prompt.
+   ```
+
+   Every reply stays unclassified in `/inbox` for ever, no lead is ever moved to
+   `replied`, no follow-up task is raised, and `reply.classify` burns its four
+   retries and dead-letters — roughly ten minutes after the reply arrives, out
+   of sight. Bookings fail the same way through `meeting.brief`. The script is
+   idempotent, creates nothing but prompt rows, and refuses to guess when more
+   than one workspace exists (pass `SEED_WORKSPACE_SLUG` then). It prints the
+   active version of each prompt so you can see it worked.
 
 **Free-tier note:** Neon suspends an idle database after five minutes. The first
 query after a suspension takes a second or two while it wakes. The worker polls
