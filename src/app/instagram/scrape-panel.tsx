@@ -16,6 +16,8 @@ import {
   type QueryStyle,
 } from "@/server/instagram/search";
 
+import { Field, NativeSelect } from "./form-field";
+
 /**
  * "Find prospects" — the search this page is fed by, started from the page
  * itself rather than from a terminal.
@@ -64,6 +66,9 @@ const POLL_MS = 3_000;
 const WORKER_HINT_AFTER_MS = 20_000;
 
 const STATUS_LABELS: Record<InstagramScrapeRunStatus, string> = {
+  /** Planned as part of a sweep, not yet handed to the queue. */
+  pending: "Waiting its turn",
+  cancelled: "Cancelled",
   queued: "Queued",
   running: "Searching",
   done: "Finished",
@@ -78,9 +83,19 @@ function isActive(status: InstagramScrapeRunStatus): boolean {
 export function ScrapePanel({
   activeRun,
   recentRuns,
+  sweepRunning,
 }: {
   activeRun: RunView | null;
   recentRuns: RunView[];
+  /**
+   * Whether a sweep currently holds the browser.
+   *
+   * Passed in rather than inferred from `activeRun`, which deliberately does not
+   * see sweep runs — see `activeManualRun`. The form still has to be disabled,
+   * because there is one Chromium and one search at a time, but it must not
+   * start polling for eight hours to say so.
+   */
+  sweepRunning: boolean;
 }): React.JSX.Element {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -97,6 +112,10 @@ export function ScrapePanel({
 
   const latest = activeRun ?? recentRuns[0] ?? null;
   const busy = activeRun !== null;
+  // One browser, one search. A sweep holds it just as firmly as a hand-started
+  // run does, and the form has to say so — but only the run this panel owns is
+  // worth polling for.
+  const locked = busy || sweepRunning;
 
   // Poll while the worker still has the run. `router.refresh()` re-runs the
   // server component and streams down new props, so the progress numbers come
@@ -171,7 +190,7 @@ export function ScrapePanel({
               maxLength={120}
               defaultValue={latest?.category ?? ""}
               placeholder="cleaning services"
-              disabled={busy}
+              disabled={locked}
             />
           </Field>
 
@@ -189,7 +208,7 @@ export function ScrapePanel({
               maxLength={120}
               defaultValue={latest?.place ?? ""}
               placeholder="California"
-              disabled={busy}
+              disabled={locked}
             />
           </Field>
 
@@ -202,12 +221,18 @@ export function ScrapePanel({
               max={MAX_PAGES}
               step={1}
               defaultValue={latest?.pages ?? 3}
-              disabled={busy}
+              disabled={locked}
             />
           </Field>
 
-          <Button type="submit" disabled={busy || pending} className="sm:mb-0">
-            {busy ? "Searching…" : pending ? "Starting…" : "Find prospects"}
+          <Button type="submit" disabled={locked || pending} className="sm:mb-0">
+            {busy
+              ? "Searching…"
+              : sweepRunning
+                ? "Sweep in progress"
+                : pending
+                  ? "Starting…"
+                  : "Find prospects"}
           </Button>
         </div>
 
@@ -236,7 +261,7 @@ export function ScrapePanel({
                 id={engineId}
                 name="engine"
                 defaultValue="ddg"
-                disabled={busy}
+                disabled={locked}
                 onChange={(event) => {
                   setEngine(event.currentTarget.value);
                 }}
@@ -255,7 +280,7 @@ export function ScrapePanel({
               hint="Natural phrasing finds more profiles"
               className="sm:w-56"
             >
-              <NativeSelect id={styleId} name="style" defaultValue="natural" disabled={busy}>
+              <NativeSelect id={styleId} name="style" defaultValue="natural" disabled={locked}>
                 {Object.entries(QUERY_STYLES).map(([value, config]) => (
                   <option key={value} value={value}>
                     {config.label}
@@ -278,7 +303,7 @@ export function ScrapePanel({
                   maxLength={2}
                   minLength={2}
                   pattern="[A-Za-z]{2}"
-                  disabled={busy}
+                  disabled={locked}
                 />
               </Field>
             ) : null}
@@ -412,6 +437,8 @@ function ProgressBar({ done, total }: { done: number; total: number }): React.JS
 
 function StatusDot({ status }: { status: InstagramScrapeRunStatus }): React.JSX.Element {
   const colour: Record<InstagramScrapeRunStatus, string> = {
+    pending: "bg-border",
+    cancelled: "bg-border",
     queued: "bg-muted-foreground",
     running: "bg-primary animate-pulse motion-reduce:animate-none",
     done: "bg-emerald-500",
@@ -448,54 +475,5 @@ function RunHistory({ runs }: { runs: RunView[] }): React.JSX.Element {
         ))}
       </ul>
     </details>
-  );
-}
-
-/**
- * A label, its control and a hint, wired together.
- *
- * Native `<select>` rather than the Base UI one used elsewhere: this form is
- * six plain fields submitted in one go, the page's filter form is already
- * native, and a listbox that has to be opened is slower to fill in than one
- * that does not.
- */
-function Field({
-  id,
-  label,
-  hint,
-  className,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  className?: string;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <div className={cn("flex flex-col gap-1", className)}>
-      <label htmlFor={id} className="text-xs font-medium">
-        {label}
-      </label>
-      {children}
-      {hint ? <span className="text-[0.6875rem] text-muted-foreground">{hint}</span> : null}
-    </div>
-  );
-}
-
-function NativeSelect({
-  className,
-  ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement>): React.JSX.Element {
-  return (
-    <select
-      className={cn(
-        "h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs",
-        "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-        "disabled:cursor-not-allowed disabled:opacity-50",
-        className,
-      )}
-      {...props}
-    />
   );
 }

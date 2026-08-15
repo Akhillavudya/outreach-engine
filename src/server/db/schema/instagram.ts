@@ -7,6 +7,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 import { citext, primaryId, timestamps } from "./_shared";
@@ -58,6 +59,33 @@ export const instagramStatus = pgEnum("instagram_status", [
   "dnc",
 ]);
 
+/**
+ * What the link in an account's bio actually resolves to.
+ *
+ * Three of these are pitch-relevant and one is bookkeeping, which is why this is
+ * an enum rather than a `hasWebsite` boolean. "No site at all" and "a site that
+ * no longer loads" are the two strongest openings this business has — a shop
+ * whose domain has lapsed is a shop that is paying for nothing — and collapsing
+ * them into `false` would throw away the distinction the operator sorts on.
+ *
+ *  - `unknown`  — not probed yet. The default, and what every row holds until
+ *                 `instagram.webcheck` has been round.
+ *  - `none`     — the bio carries no link at all.
+ *  - `live`     — the URL answered with a page.
+ *  - `dead`     — DNS failure, refused connection, timeout, or a 4xx/5xx.
+ *  - `parked`   — it answered, but with a registrar's for-sale placeholder.
+ *                 Technically live, commercially identical to `dead`, and worth
+ *                 separating because the pitch is different: this one they can
+ *                 still be reminded they are paying for.
+ */
+export const instagramWebStatus = pgEnum("instagram_web_status", [
+  "unknown",
+  "none",
+  "live",
+  "dead",
+  "parked",
+]);
+
 export const instagramProspects = pgTable(
   "instagram_prospects",
   {
@@ -92,10 +120,83 @@ export const instagramProspects = pgTable(
     followers: integer(),
     /** The link in the account's bio. Feeds the website-quality pitch. */
     websiteUrl: text(),
-    /** What was searched for, e.g. "cleaning services". */
+    /**
+     * What {@link instagramWebStatus} says about that link, and when it was
+     * asked.
+     *
+     * Stored rather than probed on render for the obvious reason — a page
+     * showing two hundred businesses cannot make two hundred HTTP requests
+     * while the operator waits — and re-probed on a schedule rather than once,
+     * because a domain that lapses next month is a *new* opening, not a stale
+     * column. `webCheckedAt` is what makes "re-check the ones nobody has looked
+     * at since March" expressible.
+     */
+    webStatus: instagramWebStatus().notNull().default("unknown"),
+    webCheckedAt: timestamp({ withTimezone: true }),
+    /**
+     * The HTTP status the probe saw, where it got one at all.
+     *
+     * Null means the request never completed — DNS, TLS or timeout — which is a
+     * different kind of dead from a 404 and is the difference between "the
+     * domain is gone" and "the domain is fine, that one page is not".
+     */
+    webStatusCode: integer(),
+    /**
+     * The board's grouping level — "Painting", "Med spas", "Pest control".
+     *
+     * A taxonomy category rather than a raw query
+     * (`src/server/instagram/taxonomy.ts`), because the two are not the same
+     * thing and the difference is the whole reason the taxonomy has three
+     * levels. Seventy search phrases produce seventy headings, most holding two
+     * rows; the sixteen categories behind them produce a screen an operator can
+     * actually work down. A search started by hand still writes whatever the
+     * operator typed, which is the honest answer for a row nobody categorised.
+     */
     category: text(),
+    /**
+     * The exact phrase that found this account — "cabinet refinishing".
+     *
+     * Kept next to `category` rather than derived from `sourceQuery`, which
+     * carries the whole engine-and-page provenance string and is not something
+     * to parse back out. This is what lets a group header say which phrasings
+     * are actually returning businesses, so a night of scraping tells the
+     * operator something about the search as well as about the city.
+     */
+    searchTerm: text(),
     /** Where, e.g. "California". */
     place: text(),
+    /**
+     * The neighbourhood, where the bio gave one — "Police Bazar", "Laitumkhrah".
+     *
+     * Mined from the bio by `src/server/instagram/mine.ts` rather than supplied
+     * by the search, because the search only ever knew the city it was told to
+     * look in. Null is the common case and is honest: most bios do not say.
+     *
+     * Worth having anyway. Two hundred businesses in one city is a list; the
+     * same two hundred split by the part of town they are in is a morning's
+     * route, and it is the column that turns the second into the first.
+     */
+    area: text(),
+    /**
+     * A phone number found in the bio.
+     *
+     * Instagram business accounts put one there constantly — it is how a
+     * customer is expected to reach them — and it is the only way this channel
+     * ever learns one. Kept as written, not normalised to E.164: the miner
+     * cannot know the country for a bare ten-digit number, and a wrong `+1`
+     * bolted onto an Indian mobile is worse than the digits the business
+     * published about itself.
+     */
+    phone: text(),
+    /**
+     * Set aside for later, without being deleted or given a status.
+     *
+     * Distinct from `skipped`, which is a judgement about the *prospect*
+     * ("not worth messaging"). This is a judgement about the *list* ("not this
+     * week"), and conflating the two would lose the difference between a
+     * business you rejected and one you ran out of time for.
+     */
+    archivedAt: timestamp({ withTimezone: true }),
     /**
      * §3.2's "if you cannot say where a contact came from, you cannot defend
      * the send", for this channel: the verbatim Google query and result page.
@@ -140,6 +241,20 @@ export const instagramProspects = pgTable(
       t.workspaceId,
       t.discoveredAt.desc(),
     ),
+    // The board's shape: a city tab, then category groups inside it. Both the
+    // tab counts and the group counts are aggregates over exactly this prefix,
+    // so one index serves the whole page rather than a sequential scan per tab.
+    index("instagram_prospects_workspace_place_category_idx").on(
+      t.workspaceId,
+      t.place,
+      t.category,
+    ),
+    // "Which of these has nobody probed yet?" — the webcheck job's own claim
+    // query, run every time it wakes up.
+    index("instagram_prospects_workspace_web_checked_idx").on(
+      t.workspaceId,
+      t.webCheckedAt,
+    ),
   ],
 );
 
@@ -153,11 +268,50 @@ export const instagramProspects = pgTable(
  * crashed", which wants the opposite response.
  */
 export const instagramScrapeStatus = pgEnum("instagram_scrape_status", [
+  /**
+   * Planned, but not yet handed to the queue.
+   *
+   * Only batch runs are ever `pending`, and the distinction is what makes a
+   * batch pausable. Seven hundred rows are written the moment the operator
+   * presses Start — that is the plan, and it is worth having on disk where it
+   * survives a laptop reboot — but sending seven hundred jobs to pg-boss at
+   * once would mean pausing had nothing to pause: the queue would already hold
+   * every search. So the plan sits here and the batch tick promotes exactly one
+   * row at a time to `queued`.
+   */
+  "pending",
   "queued",
   "running",
   "done",
   "blocked",
   "failed",
+  /**
+   * Planned, then abandoned — the operator stopped the batch before this search
+   * ran. Distinct from `failed`, which is a search that was attempted.
+   */
+  "cancelled",
+]);
+
+/**
+ * How an overnight batch is going.
+ *
+ * `paused` and `stopped` are separate states rather than one, because they have
+ * opposite futures: a paused batch keeps its `pending` runs and can be resumed
+ * tomorrow night, while a stopped one cancels them. Collapsing the two would
+ * mean the only way to interrupt a batch was to discard the rest of it.
+ *
+ * `blocked` is the state a batch reaches on its own, when the search engine has
+ * challenged several searches in a row. It is deliberately not `failed`: the
+ * work already done is intact, nothing is wrong with the plan, and the fix is
+ * to resume it in a few hours from a different network — which is precisely
+ * what `paused` allows and `failed` would not suggest.
+ */
+export const instagramBatchStatus = pgEnum("instagram_batch_status", [
+  "running",
+  "paused",
+  "blocked",
+  "done",
+  "stopped",
 ]);
 
 /**
@@ -173,16 +327,144 @@ export const instagramScrapeStatus = pgEnum("instagram_scrape_status", [
  * long scrape shows movement instead of a spinner. `pagesDone` in particular is
  * what distinguishes "walking page 3 of 5" from "wedged".
  */
-export const instagramScrapeRuns = pgTable(
-  "instagram_scrape_runs",
+/**
+ * An overnight sweep — one city, many categories, many localities.
+ *
+ * The row that makes seven hundred searches one thing the operator can start,
+ * watch, pause and resume, rather than seven hundred things they have to
+ * remember to press. It holds the *plan* and the running totals; the individual
+ * searches are `instagram_scrape_runs` rows pointing back at it, which is what
+ * lets a batch be resumed on a different night from where it stopped.
+ *
+ * ## Why the runs are rows and not a queue
+ *
+ * pg-boss could hold seven hundred jobs perfectly well. The reason it does not
+ * is that the queue is not visible to the operator and not durable in a way they
+ * can reason about: "how far through is it, and what is left" has to be
+ * answerable on a page, survive a laptop that went to sleep, and be editable by
+ * a Pause button. That is a table. The queue holds one job at a time, which is
+ * all a single browser can run anyway.
+ */
+export const instagramScrapeBatches = pgTable(
+  "instagram_scrape_batches",
   {
     id: primaryId(),
     workspaceId: workspaceId(),
 
     /* -- what was asked for ------------------------------------------------ */
 
-    /** "cleaning services". */
+    /** "Los Angeles" — the city, which is also the board's tab. */
+    city: text().notNull(),
+    /** Taxonomy category ids, as picked in the UI. */
+    categoryIds: jsonb().notNull(),
+    /** The locality names searched, in the order they will be searched. */
+    localities: jsonb().notNull(),
+    engine: text().notNull(),
+    style: text().notNull(),
+    region: text().notNull(),
+    /** Result pages per individual search. */
+    pages: integer().notNull(),
+
+    /* -- what is happening -------------------------------------------------- */
+
+    status: instagramBatchStatus().notNull().default("running"),
+    /** Searches planned. Fixed at creation; the denominator of the progress bar. */
+    totalRuns: integer().notNull(),
+    /** Searches that reached a terminal state, however they got there. */
+    finishedRuns: integer().notNull().default(0),
+    /**
+     * Prospects this batch has added, across every search in it.
+     *
+     * Denormalised deliberately. It is the number the operator actually wants
+     * — "was last night worth it?" — and computing it from the runs would mean
+     * a seven-hundred-row aggregate every time the page polls, which it does
+     * every few seconds for eight hours.
+     */
+    newProspects: integer().notNull().default(0),
+    profilesSeen: integer().notNull().default(0),
+    /**
+     * Searches challenged by the engine in an unbroken row.
+     *
+     * The batch's own circuit breaker. One CAPTCHA is noise — a particular query
+     * tripping a filter — but five in a row means this IP is being challenged
+     * and the next two hundred searches would all fail the same way, wasting the
+     * night and deepening the block. Reset by any search that completes.
+     */
+    consecutiveBlocks: integer().notNull().default(0),
+    /**
+     * Why it is not running, when it is not running.
+     *
+     * Holds the reason a batch put *itself* into `blocked` or `paused`, which is
+     * the case the operator did not witness and cannot otherwise explain.
+     */
+    note: text(),
+
+    startedAt: timestamp({ withTimezone: true }),
+    finishedAt: timestamp({ withTimezone: true }),
+    /**
+     * When the last search in this batch finished.
+     *
+     * The pacing clock. The tick will not start another search until a jittered
+     * gap has passed since this instant, which is what keeps a batch looking
+     * like a person browsing rather than a script — the single most effective
+     * thing available for not getting challenged.
+     */
+    lastRunAt: timestamp({ withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("instagram_scrape_batches_workspace_idx").on(t.workspaceId),
+    index("instagram_scrape_batches_workspace_created_idx").on(
+      t.workspaceId,
+      t.createdAt.desc(),
+    ),
+    // The tick's own question, asked every minute across every workspace:
+    // "which batches want another search started?"
+    index("instagram_scrape_batches_status_idx").on(t.status),
+  ],
+);
+
+export const instagramScrapeRuns = pgTable(
+  "instagram_scrape_runs",
+  {
+    id: primaryId(),
+    workspaceId: workspaceId(),
+
+    /**
+     * The batch this search belongs to, or null for a one-off.
+     *
+     * No foreign key with a cascade: a batch is a record of what was searched
+     * and deleting it must not silently take the runs — and through them the
+     * provenance of every prospect they found — with it.
+     */
+    batchId: uuid(),
+    /**
+     * Position within the batch. Ascending, and the order searches are run in.
+     *
+     * Stored rather than derived from `createdAt` because the plan is written in
+     * one insert, so every row shares a timestamp to the millisecond and there
+     * would otherwise be no stable "next".
+     */
+    position: integer(),
+
+    /* -- what was asked for ------------------------------------------------ */
+
+    /**
+     * The board's grouping label — "Painting". For a hand-started search, this
+     * is whatever the operator typed, because there is nothing else to use.
+     */
     category: text().notNull(),
+    /** The exact phrase searched — "cabinet refinishing". */
+    searchTerm: text(),
+    /**
+     * The part of town, where the search was aimed at one.
+     *
+     * Kept apart from `place` rather than folded into it, because `place` is
+     * what the board tabs by and there must be one tab per city, not one per
+     * neighbourhood. The two are combined into the query string at search time
+     * and the locality is what lands in the prospect's `area` column.
+     */
+    locality: text(),
     /** "California". */
     place: text().notNull(),
     /** `ddg` or `google` — see `src/server/instagram/search.ts`. */
@@ -228,5 +510,9 @@ export const instagramScrapeRuns = pgTable(
     // Answers "is anything running right now?", which gates both the submit
     // button and the page's polling.
     index("instagram_scrape_runs_workspace_status_idx").on(t.workspaceId, t.status),
+    // The tick's hot query: "the next unstarted search in this batch". Asked
+    // once a minute for eight hours, against a table that grows by seven
+    // hundred rows a night.
+    index("instagram_scrape_runs_batch_position_idx").on(t.batchId, t.status, t.position),
   ],
 );

@@ -47,6 +47,28 @@ export const QUEUES = {
    */
   instagramScrape: "instagram.scrape",
   /**
+   * Probes the bio link on Instagram prospects that have never been checked.
+   *
+   * Separate from `instagram.scrape` rather than folded into it, for two
+   * reasons. It has to run for rows the scrape never touched — everything found
+   * before the column existed — and it has to run *again*, because a domain
+   * that lapses next month turns a `live` row into the best prospect on the
+   * board. A scrape happens once; this is a standing question.
+   */
+  instagramWebcheck: "instagram.webcheck",
+  /**
+   * Advances every live prospecting batch by at most one search.
+   *
+   * A tick rather than a long-running job, and that shape is the whole design.
+   * A batch is seven hundred browser searches spread over a night; holding that
+   * in one job would mean a laptop that slept, a worker that restarted or a
+   * pg-boss expiry silently ended the night's work with no way to tell how far
+   * it got. Instead the plan lives in `instagram_scrape_runs` and this job asks
+   * one question — "may another search start yet?" — which is safe to ask
+   * repeatedly, safe to miss, and picks up exactly where it left off.
+   */
+  instagramBatchTick: "instagram.batch.tick",
+  /**
    * Where a job goes after its retries are exhausted.
    *
    * §5: "then dead-letter with a Sentry alert." A single dead-letter queue for
@@ -181,6 +203,45 @@ export const instagramScrapePayload = z.object({
 });
 
 export type InstagramScrapePayload = z.infer<typeof instagramScrapePayload>;
+
+/**
+ * `instagram.webcheck`'s payload.
+ *
+ * Takes no workspace, like the crons above, and that is the point: the job's
+ * claim query walks every workspace's unprobed rows in one statement and opens a
+ * correctly-scoped handle per row before writing. A per-workspace payload would
+ * mean the cron first had to enumerate workspaces to know what to enqueue.
+ *
+ * `limit` exists so the operator's "check them now" button can ask for a small
+ * batch that finishes while they are looking at the page, while the cron asks
+ * for a large one. Loose, so a payload written by an older deploy still parses.
+ */
+export const instagramWebcheckPayload = z
+  .object({
+    limit: z.number().int().positive().max(500).default(200),
+  })
+  .loose();
+
+export type InstagramWebcheckPayload = z.infer<typeof instagramWebcheckPayload>;
+
+/**
+ * `instagram.batch.tick`'s payload.
+ *
+ * Takes no workspace, like the other crons: the tick sweeps every live batch in
+ * one query and opens a correctly-scoped handle per batch before writing.
+ *
+ * `batchId` narrows it to one batch, which is what an action sends when the
+ * operator presses Start or Resume — a batch that waits up to a minute for the
+ * next cron before doing anything looks broken, however correct it is. Loose,
+ * so a payload written by an older deploy still parses.
+ */
+export const instagramBatchTickPayload = z
+  .object({
+    batchId: z.uuid().optional(),
+  })
+  .loose();
+
+export type InstagramBatchTickPayload = z.infer<typeof instagramBatchTickPayload>;
 
 /** `message.render`'s payload — the same shape and the same reasoning as send. */
 export const messageRenderPayload = z.object({

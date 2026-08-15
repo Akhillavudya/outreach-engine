@@ -95,6 +95,17 @@ export async function seedWorkspace(label: string): Promise<WorkspaceFixture> {
     sourceQuery: `google "${label} instagram page" (gl=us, page 1)`,
   });
 
+  const instagramScrapeBatch = await data.instagramScrapeBatches.insert({
+    city: "California",
+    categoryIds: ["cleaning"],
+    localities: ["Venice"],
+    engine: "ddg",
+    style: "natural",
+    region: "us",
+    pages: 2,
+    totalRuns: 1,
+  });
+
   const instagramScrapeRun = await data.instagramScrapeRuns.insert({
     category: `${label} services`,
     place: "California",
@@ -212,6 +223,7 @@ export async function seedWorkspace(label: string): Promise<WorkspaceFixture> {
     enrollments: enrollment.id,
     imports: importRow.id,
     instagramProspects: instagramProspect.id,
+    instagramScrapeBatches: instagramScrapeBatch.id,
     instagramScrapeRuns: instagramScrapeRun.id,
     leadTags: leadTag.id,
     leads: lead.id,

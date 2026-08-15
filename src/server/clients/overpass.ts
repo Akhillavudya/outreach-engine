@@ -98,6 +98,109 @@ export function buildQuery(
   ].join("\n");
 }
 
+/**
+ * The OSM `place` values that name a part of a city.
+ *
+ * Ordered coarse to fine, and the order is load-bearing — it is what
+ * {@link buildLocalityQuery}'s caller sorts by, so a search covers boroughs
+ * before it covers individual estates. `city` and `town` are included because
+ * OSM's boundaries do not respect the operator's: greater Los Angeles contains
+ * dozens of tagged `city` nodes, and Santa Monica is exactly the kind of place a
+ * prospecting run wants to cover separately.
+ *
+ * `hamlet` and `isolated_dwelling` are deliberately absent. A hamlet has no
+ * Instagram businesses in it, and including them would bury the useful names
+ * under hundreds that return nothing.
+ */
+export const LOCALITY_PLACE_TYPES = [
+  "borough",
+  "city_district",
+  "suburb",
+  "town",
+  "quarter",
+  "neighbourhood",
+  "village",
+] as const;
+
+export type LocalityPlaceType = (typeof LOCALITY_PLACE_TYPES)[number];
+
+/** How many locality nodes a single lookup may return. */
+export const OVERPASS_MAX_LOCALITIES = 300;
+
+/**
+ * The locality lookup's time budget, which is much tighter than the business
+ * search's.
+ *
+ * Someone is watching this one. It runs in a Server Action while an operator
+ * stares at a "Looking…" button, and a serverless function has an execution
+ * limit that a 75-second query would sail past — so the failure would be an
+ * opaque platform timeout rather than a message anyone can act on.
+ *
+ * Measured against Los Angeles from this machine: 8s warm, 33s on a cold
+ * Overpass cache. Thirty seconds covers the warm case comfortably and turns the
+ * cold one into an honest "try again, it will be quick this time", which is
+ * true — Overpass caches the answer it was too slow to give.
+ */
+const LOCALITY_TIMEOUT_MS = 30_000;
+const LOCALITY_SERVER_TIMEOUT_S = 25;
+
+/**
+ * Builds the OQL that lists the named parts of a city.
+ *
+ * Nodes only. A suburb is tagged as a node in the overwhelming majority of
+ * cases, and admitting ways and relations would double the response for a
+ * handful of extra names while pulling in administrative boundaries whose names
+ * are things like "City of Los Angeles Council District 11" — which is not a
+ * phrase anyone puts in an Instagram bio, and therefore not one worth searching.
+ */
+export function buildLocalityQuery(
+  boundingBox: GeocodedArea["boundingBox"],
+  limit: number,
+): string {
+  const bbox = boundingBox.join(",");
+  const capped = Math.min(limit, OVERPASS_MAX_LOCALITIES);
+  const values = LOCALITY_PLACE_TYPES.join("|");
+
+  return [
+    `[out:json][timeout:${LOCALITY_SERVER_TIMEOUT_S}];`,
+    `node["place"~"^(${values})$"]["name"](${bbox});`,
+    `out tags ${capped};`,
+  ].join("\n");
+}
+
+/**
+ * The named parts of a city, as OpenStreetMap has them.
+ *
+ * Returns raw elements rather than strings because the caller needs the `place`
+ * tag to rank them — see `src/server/instagram/localities.ts`, which is the only
+ * consumer and where all the judgement about *which* names are worth searching
+ * lives. This function's job stops at "here is what OSM says is inside that box".
+ */
+export async function queryLocalities(
+  boundingBox: GeocodedArea["boundingBox"],
+  limit: number = OVERPASS_MAX_LOCALITIES,
+  signal?: AbortSignal,
+): Promise<OverpassElement[]> {
+  const response = await overpassClient({
+    timeoutMs: LOCALITY_TIMEOUT_MS,
+    // No retry. A second attempt at a query the server was already too slow to
+    // answer spends another half minute of the operator's attention to reach the
+    // same place, and by then the message they need is "try again", not another
+    // spinner.
+    attempts: 1,
+  }).request({
+    path: serverEnv().OVERPASS_URL,
+    method: "POST",
+    body: new URLSearchParams({
+      data: buildLocalityQuery(boundingBox, limit),
+    }).toString(),
+    schema: responseSchema,
+    signal,
+  });
+
+  return response.elements;
+}
+
 export async function queryBusinesses(
   category: BusinessCategory,
   boundingBox: GeocodedArea["boundingBox"],
@@ -106,20 +209,7 @@ export async function queryBusinesses(
 ): Promise<OverpassElement[]> {
   const env = serverEnv();
 
-  const client = createHttpClient({
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-      // Same courtesy as Nominatim; Overpass does not mandate it, but an
-      // identifiable client is one that gets warned rather than blocked.
-      "User-Agent": `OutreachEngine/0.1 (+${env.OSM_CONTACT_EMAIL ?? "unconfigured"})`,
-    },
-    // Above the query's own `[timeout:60]`, so the server's deadline is the one
-    // that fires and we get its error message rather than a bare disconnect.
-    timeoutMs: 75_000,
-    minIntervalMs: 2_000,
-    retry: { attempts: 2, baseDelayMs: 2_000 },
-  });
+  const client = overpassClient();
 
   const response = await client.request({
     path: env.OVERPASS_URL,
@@ -132,4 +222,32 @@ export async function queryBusinesses(
   });
 
   return response.elements;
+}
+
+/**
+ * The shared client configuration for both queries above.
+ *
+ * The defaults are the business search's: a long budget for a job nobody is
+ * watching, and one retry. The locality lookup overrides both, because it runs
+ * in a request that an operator is waiting on.
+ */
+function overpassClient(
+  options: { timeoutMs?: number; attempts?: number } = {},
+): ReturnType<typeof createHttpClient> {
+  const env = serverEnv();
+
+  return createHttpClient({
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+      // Same courtesy as Nominatim; Overpass does not mandate it, but an
+      // identifiable client is one that gets warned rather than blocked.
+      "User-Agent": `OutreachEngine/0.1 (+${env.OSM_CONTACT_EMAIL ?? "unconfigured"})`,
+    },
+    // Above the query's own server-side timeout, so the server's deadline is the
+    // one that fires and we get its error message rather than a bare disconnect.
+    timeoutMs: options.timeoutMs ?? 75_000,
+    minIntervalMs: 2_000,
+    retry: { attempts: options.attempts ?? 2, baseDelayMs: 2_000 },
+  });
 }

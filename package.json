@@ -35,7 +35,9 @@
     "worker": "tsx --conditions=react-server scripts/worker.mts",
     "worker:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/worker.mts",
     "worker:watch": "tsx watch --conditions=react-server scripts/worker.mts",
-    "verify": "npm run lint && npm run typecheck && npm run build && npm run test"
+    "verify": "npm run lint && npm run typecheck && npm run build && npm run test",
+    "backfill:instagram": "tsx --conditions=react-server scripts/backfill-instagram.ts",
+    "backfill:instagram:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/backfill-instagram.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",

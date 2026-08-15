@@ -85,6 +85,20 @@
       "when": 1786561022785,
       "tag": "0011_acoustic_blink",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1786776866280,
+      "tag": "0012_closed_makkari",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1786787495664,
+      "tag": "0013_batch_scraping",
+      "breakpoints": true
     }
   ]
 }

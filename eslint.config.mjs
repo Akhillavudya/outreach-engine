@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "test-results/**",
     "drizzle/**",
     "next-env.d.ts",
+    // Throwaway probes, gitignored — not application code.
+    "scripts/__*",
   ]),
   ...nextVitals,
   ...nextTs,

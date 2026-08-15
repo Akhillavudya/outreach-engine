@@ -7,7 +7,9 @@ import { SEND_OPTIONS } from "@/worker/jobs/define";
 import {
   QUEUES,
   type CalendarPushPayload,
+  type InstagramBatchTickPayload,
   type InstagramScrapePayload,
+  type InstagramWebcheckPayload,
   type MeetingBriefPayload,
   type MessageRenderPayload,
   type MessageSendPayload,
@@ -206,6 +208,61 @@ export async function enqueueInstagramScrape(
     retryLimit: 1,
     expireInSeconds: 1_800,
     singletonKey: `instagram.scrape:${payload.runId}`,
+  });
+}
+
+/**
+ * Asks for a pass of the website prober now, rather than at the next cron.
+ *
+ * The cron already covers this within ten minutes, so the button exists for one
+ * moment: the operator has just scraped a city, is looking at a column full of
+ * dashes, and does not want to be told to wait. Singleton-keyed on the queue
+ * name so pressing it four times produces one pass — and because the job's own
+ * claim query is "whatever is unchecked", a second concurrent pass would be two
+ * processes racing to probe the same rows.
+ *
+ * `expireInSeconds` is generous: two hundred probes at eight in flight, each
+ * allowed eight seconds, is a job measured in minutes rather than the ten
+ * allowed for a send.
+ */
+export async function enqueueInstagramWebcheck(
+  payload: InstagramWebcheckPayload,
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.instagramWebcheck, payload, {
+    ...SEND_OPTIONS,
+    // The next cron pass will pick up anything a failure left behind, so a
+    // retry storm against a list of unreachable hosts buys nothing.
+    retryLimit: 1,
+    expireInSeconds: 900,
+    singletonKey: QUEUES.instagramWebcheck,
+  });
+}
+
+/**
+ * Wakes the batch tick now, rather than at the next cron.
+ *
+ * Sent by Start and Resume. A batch that sits doing nothing for up to a minute
+ * after the operator presses a button is a batch they conclude is broken, and
+ * they are not wrong to — the difference between "queued" and "not working" is
+ * invisible from a page.
+ *
+ * Singleton-keyed on the batch so a double-click is one tick. The tick itself is
+ * safe to run any number of times regardless: it derives everything from the
+ * table and its first act is to check whether a search is already in flight.
+ */
+export async function enqueueInstagramBatchTick(
+  payload: InstagramBatchTickPayload = {},
+): Promise<string | null> {
+  const boss = await producer();
+
+  return boss.send(QUEUES.instagramBatchTick, payload, {
+    ...SEND_OPTIONS,
+    retryLimit: 1,
+    singletonKey: payload.batchId
+      ? `instagram.batch.tick:${payload.batchId}`
+      : QUEUES.instagramBatchTick,
   });
 }
 

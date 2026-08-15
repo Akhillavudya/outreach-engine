@@ -85,6 +85,15 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     // Sent from a Server Action on /instagram, so the producer needs it to
     // exist even on a deploy where the worker has never started.
     QUEUES.instagramScrape,
+    // Same: /instagram's "check the websites" button sends to this, and
+    // `src/worker/index.ts` puts it on a cron — and `boss.schedule` against a
+    // queue that does not exist throws during start-up rather than at the first
+    // job, which is how this file lost `metrics.rollup` once already.
+    QUEUES.instagramWebcheck,
+    // The batch tick is both cron'd here and sent from a Server Action when the
+    // operator presses Start, so — like every queue above it — it has to exist
+    // for the producer as well as for the worker.
+    QUEUES.instagramBatchTick,
   ]) {
     await boss.createQueue(name, { deadLetter: QUEUES.deadLetter });
   }
