@@ -8,9 +8,6 @@ import { createBoss, ensureQueues } from "./boss";
 import { calendarPushJob } from "./jobs/calendar-push";
 import { calendarSyncJob } from "./jobs/calendar-sync";
 import { enrollmentTickJob } from "./jobs/enrollment-tick";
-import { instagramBatchTickJob } from "./jobs/instagram-batch-tick";
-import { instagramScrapeJob } from "./jobs/instagram-scrape";
-import { instagramWebcheckJob } from "./jobs/instagram-webcheck";
 import { meetingBriefJob } from "./jobs/meeting-brief";
 import { meetingTickJob } from "./jobs/meeting-tick";
 import { webhookCalcomJob } from "./jobs/webhook-calcom";
@@ -33,18 +30,12 @@ import { QUEUES } from "./queues";
  * Run with `npm run worker`. Deployed as its own always-on service reading the
  * same `DATABASE_URL` as the app.
  *
- * Fifteen jobs are registered: §5's `enrollment.tick`, `message.render`,
+ * Twelve jobs are registered: §5's `enrollment.tick`, `message.render`,
  * `message.send`, `mailbox.healthcheck`, `mailbox.sync`, `reply.classify`,
  * `webhook.calcom` and `metrics.rollup`, plus Phase 8's `calendar.push`,
- * `calendar.sync`, `meeting.brief` and `meeting.tick`, plus `instagram.scrape`,
- * `instagram.webcheck` and `instagram.batch.tick`.
+ * `calendar.sync`, `meeting.brief` and `meeting.tick`.
  * The rest arrive with the phases that need them, and a queue registered here
  * with no producer would be a worker that looks busier than it is.
- *
- * `instagram.scrape` is the one job that constrains where this process can run:
- * it drives Playwright, so the worker needs a machine with Chromium. That is
- * already true of the laptop this runs on, and is why `Dockerfile.worker`'s
- * Alpine base would not do.
  */
 
 /** §5's cron for `mailbox.healthcheck`. */
@@ -104,31 +95,6 @@ const MEETING_TICK_CRON = "*/15 * * * *";
  */
 const METRICS_ROLLUP_CRON = "*/15 * * * *";
 
-/**
- * The cron for `instagram.webcheck`.
- *
- * Every ten minutes, taking a couple of hundred rows a pass. Frequent because
- * the *first* pass over a freshly scraped city is what fills a column the
- * operator is looking at right now; small because a website's status is stable
- * for weeks (see `WEBCHECK_TTL_MS`), so once the backlog is gone this settles
- * into a handful of probes an hour and then nothing at all.
- */
-const INSTAGRAM_WEBCHECK_CRON = "*/10 * * * *";
-
-/**
- * The cron for `instagram.batch.tick`.
- *
- * Every minute, and it is the safety net rather than the engine. A finished
- * search schedules the next tick itself, timed to the pacing gap, so this only
- * matters when that send did not happen — a worker killed mid-batch, a laptop
- * closed at 1am and opened at 9. Then this picks the night back up within a
- * minute, which is why a batch survives things a long-running job would not.
- *
- * Cheap when there is nothing to do: one indexed read of
- * `instagram_scrape_batches` by status, returning no rows.
- */
-const INSTAGRAM_BATCH_TICK_CRON = "* * * * *";
-
 async function main(): Promise<void> {
   const env = serverEnv();
 
@@ -157,9 +123,6 @@ async function main(): Promise<void> {
   await registerJob(boss, meetingBriefJob);
   await registerJob(boss, meetingTickJob);
   await registerJob(boss, metricsRollupJob);
-  await registerJob(boss, instagramScrapeJob);
-  await registerJob(boss, instagramWebcheckJob);
-  await registerJob(boss, instagramBatchTickJob);
 
   // Idempotent: pg-boss upserts the schedule by queue name, so a redeploy
   // replaces it rather than accumulating duplicates.
@@ -172,8 +135,6 @@ async function main(): Promise<void> {
   await boss.schedule(QUEUES.calendarSync, CALENDAR_SYNC_CRON, {}, { tz: "UTC" });
   await boss.schedule(QUEUES.meetingTick, MEETING_TICK_CRON, {}, { tz: "UTC" });
   await boss.schedule(QUEUES.metricsRollup, METRICS_ROLLUP_CRON, {}, { tz: "UTC" });
-  await boss.schedule(QUEUES.instagramWebcheck, INSTAGRAM_WEBCHECK_CRON, {}, { tz: "UTC" });
-  await boss.schedule(QUEUES.instagramBatchTick, INSTAGRAM_BATCH_TICK_CRON, {}, { tz: "UTC" });
 
   logger.info("worker started", {
     concurrency: env.WORKER_CONCURRENCY,
@@ -190,9 +151,6 @@ async function main(): Promise<void> {
       QUEUES.meetingBrief,
       QUEUES.meetingTick,
       QUEUES.metricsRollup,
-      QUEUES.instagramScrape,
-      QUEUES.instagramWebcheck,
-      QUEUES.instagramBatchTick,
     ],
     nodeEnv: env.NODE_ENV,
   });

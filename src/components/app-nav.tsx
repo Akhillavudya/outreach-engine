@@ -2,7 +2,6 @@
 
 import {
   CalendarDays,
-  Camera,
   ChartLine,
   Coins,
   FileText,
@@ -61,15 +60,11 @@ const COLLAPSED_COOKIE = "oe-nav-collapsed";
  *
  * The icons are not decoration: they are the entire label when the rail is
  * collapsed, so each one has to be legible at 16px and distinct from its
- * neighbours. `Camera` stands in for Instagram — lucide 1.x dropped its brand
- * glyphs, and a camera is closer to the thing than a generic square.
+ * neighbours.
  */
 const LINKS: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/leads", label: "Leads", icon: Users },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
-  // A channel of its own, sitting beside the email surfaces rather than inside
-  // them: nothing on it shares a table, a prompt or a send path with email.
-  { href: "/instagram", label: "Instagram", icon: Camera },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/drafts", label: "Drafts", icon: FileText },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
@@ -247,7 +242,7 @@ export function AppNav({
 
         {/*
           `overflow-y-auto` here rather than on the aside, so the brand block
-          and the stats footer stay put while eleven items scroll between them
+          and the stats footer stay put while ten items scroll between them
           on a short window.
         */}
         <nav

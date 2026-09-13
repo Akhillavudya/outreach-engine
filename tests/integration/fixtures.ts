@@ -88,33 +88,6 @@ export async function seedWorkspace(label: string): Promise<WorkspaceFixture> {
     query: { stage: ["new"], sort: "created", dir: "desc" },
   });
 
-  // The Instagram channel's own table. Unrelated to `leads` by design, so it
-  // takes no ids from the rows above.
-  const instagramProspect = await data.instagramProspects.insert({
-    handle: `ig_${suffix}`,
-    sourceQuery: `google "${label} instagram page" (gl=us, page 1)`,
-  });
-
-  const instagramScrapeBatch = await data.instagramScrapeBatches.insert({
-    city: "California",
-    categoryIds: ["cleaning"],
-    localities: ["Venice"],
-    engine: "ddg",
-    style: "natural",
-    region: "us",
-    pages: 2,
-    totalRuns: 1,
-  });
-
-  const instagramScrapeRun = await data.instagramScrapeRuns.insert({
-    category: `${label} services`,
-    place: "California",
-    engine: "ddg",
-    style: "natural",
-    region: "us",
-    pages: 3,
-  });
-
   const campaign = await data.campaigns.insert({
     name: `${label} campaign`,
     mailboxId: mailbox.id,
@@ -222,9 +195,6 @@ export async function seedWorkspace(label: string): Promise<WorkspaceFixture> {
     emailEvents: emailEvent.id,
     enrollments: enrollment.id,
     imports: importRow.id,
-    instagramProspects: instagramProspect.id,
-    instagramScrapeBatches: instagramScrapeBatch.id,
-    instagramScrapeRuns: instagramScrapeRun.id,
     leadTags: leadTag.id,
     leads: lead.id,
     mailboxes: mailbox.id,

@@ -28,16 +28,12 @@
     "db:seed-prompts:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/seed-prompts.ts",
     "db:backup": "tsx --conditions=react-server scripts/backup.ts",
     "db:restore": "tsx --conditions=react-server scripts/restore.ts",
-    "scrape:instagram": "tsx --conditions=react-server scripts/scrape-instagram.ts",
-    "scrape:instagram:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/scrape-instagram.ts",
     "bench:analytics": "tsx --conditions=react-server scripts/bench-analytics.ts",
     "loadtest": "tsx --conditions=react-server scripts/load-test.ts",
     "worker": "tsx --conditions=react-server scripts/worker.mts",
     "worker:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/worker.mts",
     "worker:watch": "tsx watch --conditions=react-server scripts/worker.mts",
-    "verify": "npm run lint && npm run typecheck && npm run build && npm run test",
-    "backfill:instagram": "tsx --conditions=react-server scripts/backfill-instagram.ts",
-    "backfill:instagram:prod": "tsx --env-file=.env.production.local --conditions=react-server scripts/backfill-instagram.ts"
+    "verify": "npm run lint && npm run typecheck && npm run build && npm run test"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
