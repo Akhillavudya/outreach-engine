@@ -101,6 +101,28 @@ export const companies = pgTable(
     description: text(),
     keywords: text().array(),
     foundedYear: integer(),
+    /**
+     * What this company is currently hiring for, in the operator's words —
+     * "two AI engineers", "first data hire", "nobody technical yet".
+     *
+     * The single most useful fact in the whole row for this kind of outreach,
+     * because it is the one that makes the email *timely* rather than merely
+     * relevant. A founder who posted a role last week is answering a question
+     * they are already asking themselves.
+     *
+     * Counted as a **specific** fact by `brief.ts`: it is never present on a
+     * bought list, and it is only ever here because a human went and looked.
+     */
+    hiringSignal: text(),
+    /**
+     * Stage or funding, as stated publicly — "seed", "Series A, raised March
+     * 2026", "bootstrapped".
+     *
+     * Also specific, and it changes what is worth saying: a bootstrapped
+     * founder and a freshly-funded one have opposite constraints, and the one
+     * thing neither wants is an email that does not know which they are.
+     */
+    fundingStage: text(),
     source: leadSource(),
     enrichedAt: timestamp({ withTimezone: true }),
     /** Untouched provider response, kept so an enrichment can be re-parsed later. */

@@ -1,6 +1,5 @@
 import { csvSource } from "./csv";
 import { manualSource } from "./manual";
-import { placesSource } from "./places";
 import type { LeadSource, LeadSourceId, SearchParams } from "./types";
 
 /**
@@ -21,13 +20,20 @@ import type { LeadSource, LeadSourceId, SearchParams } from "./types";
  *    than being honestly missing.
  *  - Anything that reads LinkedIn. §3.1 forbids it, and the `manual` adapter is
  *    the sanctioned path.
+ *  - `places`. It searched OpenStreetMap for local businesses by category and
+ *    city — dental clinics in Shillong, gyms in Guwahati — which was the right
+ *    question when this system sold websites to those businesses. It cannot
+ *    find a founder, and an adapter that answers a question nobody here asks is
+ *    worse than no adapter: it sits in the picker inviting an import that
+ *    produces the wrong audience. Removed with the pivot, along with its
+ *    Overpass and Nominatim clients.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see below
 type AnySource = LeadSource<any>;
 /*
  * `LeadSource<P>` is invariant in `P` because `P` appears in both
  * `paramsSchema` (output position) and `search` (input position), so
- * `LeadSource<PlacesSearchParams>` is not assignable to
+ * `LeadSource<CsvSearchParams>` is not assignable to
  * `LeadSource<SearchParams>` and a heterogeneous registry cannot be typed
  * without a wildcard. The escape is contained: `sources` below is the only
  * value of this type, every public accessor returns a concrete adapter, and
@@ -37,7 +43,6 @@ type AnySource = LeadSource<any>;
 const sources = {
   csv: csvSource,
   manual: manualSource,
-  places: placesSource,
 } as const satisfies Partial<Record<LeadSourceId, AnySource>>;
 
 export type InstalledSourceId = keyof typeof sources;

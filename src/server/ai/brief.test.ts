@@ -18,6 +18,8 @@ const mailMergeRow: BriefInput = {
     description: null,
     keywords: null,
     foundedYear: null,
+    hiringSignal: null,
+    fundingStage: null,
   },
 };
 
@@ -27,6 +29,59 @@ function withCompany(patch: Partial<NonNullable<BriefInput["company"]>>): BriefI
     company: { ...mailMergeRow.company!, ...patch },
   };
 }
+
+describe("founder signals", () => {
+  it("opens the gate on a hiring signal alone", () => {
+    // The whole point of the column. A bought list has title, company,
+    // industry and size; only a human who went and looked knows they are
+    // hiring two AI engineers, and that one fact is what makes the email
+    // timely rather than merely addressed.
+    const brief = assembleBrief(withCompany({ hiringSignal: "two AI engineers" }));
+
+    expect(brief.tier).toBe("high");
+    expect(brief.specificFacts.map((f) => f.key)).toContain("hiring");
+    expect(brief.missingContext).toEqual([]);
+  });
+
+  it("opens the gate on stage alone", () => {
+    const brief = assembleBrief(withCompany({ fundingStage: "seed, raised March 2026" }));
+
+    expect(brief.tier).toBe("high");
+    expect(brief.specificFacts.map((f) => f.key)).toContain("funding");
+  });
+
+  it("renders both without a [generic] marker", () => {
+    const rendered = renderBrief(
+      assembleBrief(
+        withCompany({ hiringSignal: "first data hire", fundingStage: "bootstrapped" }),
+      ),
+    );
+
+    expect(rendered).toContain("What they are hiring for: first data hire");
+    expect(rendered).toContain("Stage / funding: bootstrapped");
+    // A specific fact carrying the generic warning would tell the model not to
+    // build on the one thing it should build on.
+    for (const line of rendered.split("\n")) {
+      if (line.includes("hiring for") || line.includes("Stage / funding")) {
+        expect(line).not.toContain("[generic");
+      }
+    }
+  });
+
+  it("puts hiring before the other specific facts", () => {
+    // Order is the only steer the model gets about which fact to lead with,
+    // and hiring is the one that earns a reply.
+    const brief = assembleBrief(
+      withCompany({
+        hiringSignal: "two AI engineers",
+        description: "a payments API",
+        foundedYear: 2024,
+      }),
+    );
+
+    expect(brief.specificFacts[0]?.key).toBe("hiring");
+  });
+});
 
 describe("assembleBrief tiering", () => {
   it("tiers a full-looking row low when nothing on it is specific", () => {

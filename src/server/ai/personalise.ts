@@ -16,6 +16,7 @@ import {
   repairInstruction,
   type GenerationOutput,
 } from "./output";
+import { availability, resolveRegion } from "./positioning";
 import {
   getActivePrompt,
   getPromptById,
@@ -125,6 +126,8 @@ async function loadBriefInput(
             description: company.description,
             keywords: company.keywords,
             foundedYear: company.foundedYear,
+            hiringSignal: company.hiringSignal,
+            fundingStage: company.fundingStage,
           }
         : null,
     },
@@ -158,6 +161,13 @@ export async function generateForLead(
     firstName: firstName ?? "",
     title: input.title ?? "",
     company: input.company?.name ?? "",
+    // Resolved here, in code, and handed to the model as a finished sentence.
+    // The offer genuinely differs — on-site is available in India and nowhere
+    // else — and a model asked to infer that from a country string will
+    // eventually promise someone in Berlin an office visit. A prompt version
+    // that predates this variable simply never references it, and
+    // `renderTemplate` ignores values it was not asked for.
+    availability: availability[resolveRegion(input.country)].claim,
     brief: renderBrief(brief),
   });
 

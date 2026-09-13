@@ -56,15 +56,12 @@ const serverSchema = z.object({
   OLLAMA_MODEL: z.string().default("llama3.1:8b"),
 
   // --- Lead sources (all optional; adapters self-disable without a key) ----
-  /**
-   * Default local-business adapter is OpenStreetMap Overpass — no key, no card.
-   * Google Places requires a billing account even inside its free quota.
+  /*
+   * The OpenStreetMap variables left with the `places` adapter: it searched for
+   * local businesses by category and city, which is not a question this system
+   * asks any more. `lead_source` still carries the enum values below, because
+   * the schema keeps that promise even where no adapter does.
    */
-  OVERPASS_URL: z.url().default("https://overpass-api.de/api/interpreter"),
-  NOMINATIM_URL: z.url().default("https://nominatim.openstreetmap.org"),
-  /** Nominatim's usage policy requires a real contact address in the UA string. */
-  OSM_CONTACT_EMAIL: z.email().optional(),
-  GOOGLE_PLACES_API_KEY: z.string().min(1).optional(),
   APOLLO_API_KEY: z.string().min(1).optional(),
   HUNTER_API_KEY: z.string().min(1).optional(),
 

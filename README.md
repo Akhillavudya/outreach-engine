@@ -11,6 +11,30 @@ else — opens, sends, lead count — is diagnostic.
 The full specification is in [`PLAN.md`](./PLAN.md). Deviations from it are
 recorded in [`docs/DECISIONS.md`](./docs/DECISIONS.md).
 
+## What it writes
+
+The outreach asks founders for work — a role, or a first project that becomes
+one. It does not sell a service, quote a price, or book a call in the first
+email; it earns a reply and lets the reply decide what happens next.
+
+Two files hold everything the email is allowed to say, and between them they are
+the whole product:
+
+- [`src/server/ai/positioning.ts`](./src/server/ai/positioning.ts) — what is true
+  about the **sender**. Every claim carries its evidence, anything under embargo
+  or still unbuilt is marked unlinkable, and `assertPositioning()` fails the
+  prompt seed rather than let a dead link reach a stranger.
+- [`src/server/ai/brief.ts`](./src/server/ai/brief.ts) — what is true about the
+  **recipient**, tiered so that facts every bought list carries (title, industry,
+  headcount) cannot on their own open the send gate.
+
+Neither the model nor the prompt may add to either. A lead with nothing specific
+about it produces a blocked draft, not a worse email.
+
+The offer itself differs by region and is resolved in code, never inferred by the
+model: on-site work is available in India and nowhere else, and everywhere else
+the email answers the timezone question before it is asked. See `resolveRegion`.
+
 ## Status
 
 | Phase | Scope                              | State       |

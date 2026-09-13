@@ -50,6 +50,13 @@ export interface RawCompany {
   keywords?: readonly string[] | null;
   /** The raw cell. `normaliseRawLead` decides whether it is a year. */
   foundedYear?: string | null;
+  /**
+   * What the company is hiring for, and its stage. Both are specific facts in
+   * §6's sense and both arrive only because a human went and looked — no
+   * provider export carries them, which is exactly why they are worth a column.
+   */
+  hiringSignal?: string | null;
+  fundingStage?: string | null;
 }
 
 /**

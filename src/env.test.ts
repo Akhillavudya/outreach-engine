@@ -22,7 +22,7 @@ describe("parseServerEnv", () => {
     expect(env.NODE_ENV).toBe("development");
     expect(env.WORKER_CONCURRENCY).toBe(5);
     expect(env.LLM_PROVIDER).toBe("ollama");
-    expect(env.OVERPASS_URL).toContain("overpass-api.de");
+    expect(env.ANTHROPIC_MODEL).toBe("claude-sonnet-5");
   });
 
   it("falls back to DATABASE_URL when DIRECT_DATABASE_URL is absent", () => {
@@ -97,7 +97,6 @@ describe("parseServerEnv", () => {
         APOLLO_API_KEY: "",
         HUNTER_API_KEY: "   ",
         SENTRY_DSN: "",
-        OSM_CONTACT_EMAIL: "",
         GEMINI_MODEL: "",
       }),
     );

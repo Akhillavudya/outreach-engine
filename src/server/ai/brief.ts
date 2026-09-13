@@ -56,6 +56,8 @@ export interface BriefInput {
     description: string | null;
     keywords: string[] | null;
     foundedYear: number | null;
+    hiringSignal: string | null;
+    fundingStage: string | null;
   } | null;
 }
 
@@ -106,6 +108,11 @@ export function assembleBrief(input: BriefInput): ResearchBrief {
     ),
 
     // --- Specific: what a mail merge cannot produce -------------------------
+    // Hiring leads the specific facts because it is the one that makes the
+    // email timely: it is the difference between "I build AI systems" and "you
+    // said last week you need someone who builds AI systems".
+    fact("hiring", "What they are hiring for", company?.hiringSignal, "specific"),
+    fact("funding", "Stage / funding", company?.fundingStage, "specific"),
     fact("headline", "Their own headline", input.headline, "specific"),
     fact("description", "What the company does", company?.description, "specific"),
     fact(
@@ -161,7 +168,7 @@ function describeGaps(input: {
   }
   if (input.specificFacts.length === 0) {
     gaps.push(
-      "Nothing specific to this business. Job title, company, industry and size are on every row of an export — an email built only on those reads as a mail merge. Paste one concrete thing about them into notes: what they actually sell, a tool they use, something they posted, anything you would mention if you met them.",
+      "Nothing specific to this business. Job title, company, industry and size are on every row of an export — an email built only on those reads as a mail merge. The strongest thing to add is what they are hiring for; after that, what they actually build, their stage, or something the founder said themselves. Put it in the hiring field or in notes — one concrete thing is enough.",
     );
   }
 

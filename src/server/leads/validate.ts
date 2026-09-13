@@ -63,6 +63,8 @@ export interface NormalisedCompany {
   description: string | null;
   keywords: string[];
   foundedYear: number | null;
+  hiringSignal: string | null;
+  fundingStage: string | null;
   raw: unknown;
 }
 
@@ -303,6 +305,8 @@ export function normaliseRawLead(
             ),
           ],
           foundedYear,
+          hiringSignal: normaliseText(rawCompany?.hiringSignal),
+          fundingStage: normaliseText(rawCompany?.fundingStage),
           raw: raw.raw ?? null,
         }
       : null;

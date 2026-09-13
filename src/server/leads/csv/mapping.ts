@@ -30,6 +30,8 @@ export const LEAD_FIELDS = [
   "companyDescription",
   "companyKeywords",
   "companyFoundedYear",
+  "companyHiringSignal",
+  "companyFundingStage",
   "city",
   "country",
   "timezone",
@@ -72,6 +74,8 @@ export const LEAD_FIELD_LABELS: Record<LeadField, string> = {
   companyDescription: "Company description",
   companyKeywords: "Keywords / technologies",
   companyFoundedYear: "Founded year",
+  companyHiringSignal: "Hiring for",
+  companyFundingStage: "Stage / funding",
   city: "City",
   country: "Country",
   timezone: "Timezone",
@@ -185,6 +189,30 @@ const HEADER_ALIASES: Record<
     "yearfounded",
     "companyfoundedyear",
     "inceptionyear",
+  ],
+  /*
+   * The two columns an operator building a founder list writes by hand. No
+   * provider emits them, so the aliases are the spellings a person types into
+   * a spreadsheet header rather than anything seen in an export.
+   */
+  companyHiringSignal: [
+    "hiring",
+    "hiringfor",
+    "hiringsignal",
+    "roles",
+    "openroles",
+    "openings",
+    "jobposting",
+    "rolesopen",
+  ],
+  companyFundingStage: [
+    "stage",
+    "funding",
+    "fundingstage",
+    "companystage",
+    "round",
+    "lastround",
+    "raised",
   ],
   city: ["city", "town", "location", "locality", "personcity"],
   country: ["country", "countryname", "personcountry", "region"],
@@ -379,6 +407,14 @@ export function mapRecord(
         // deciding whether "n/a" is a year is the validator's job, and it has
         // somewhere to report the answer.
         company.foundedYear = value;
+        hasCompany = true;
+        break;
+      case "companyHiringSignal":
+        company.hiringSignal = value;
+        hasCompany = true;
+        break;
+      case "companyFundingStage":
+        company.fundingStage = value;
         hasCompany = true;
         break;
       case "rawContext":

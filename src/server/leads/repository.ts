@@ -215,6 +215,8 @@ export async function resolveCompanies(
         description: company.description,
         keywords: company.keywords.length > 0 ? company.keywords : null,
         foundedYear: company.foundedYear,
+        hiringSignal: company.hiringSignal,
+        fundingStage: company.fundingStage,
         raw: company.raw ?? null,
       });
       resolved.set(key, created.id);
@@ -265,6 +267,8 @@ async function backfillCompanyFacts(
       description?: string;
       keywords?: string[];
       foundedYear?: number;
+      hiringSignal?: string;
+      fundingStage?: string;
     } = {};
 
     if (row.description === null && company.description !== null) {
@@ -278,6 +282,15 @@ async function backfillCompanyFacts(
     }
     if (row.foundedYear === null && company.foundedYear !== null) {
       patch.foundedYear = company.foundedYear;
+    }
+    // Backfilled like the rest: a re-import that finally carries the hiring
+    // column fills it in, but never overwrites a value already there. The
+    // operator's own research outranks a later file.
+    if (row.hiringSignal === null && company.hiringSignal !== null) {
+      patch.hiringSignal = company.hiringSignal;
+    }
+    if (row.fundingStage === null && company.fundingStage !== null) {
+      patch.fundingStage = company.fundingStage;
     }
 
     if (Object.keys(patch).length === 0) continue;
