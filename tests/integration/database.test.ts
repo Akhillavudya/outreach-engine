@@ -49,6 +49,7 @@ describe("database", () => {
         await sql`select 1`;
       },
       pingQueue: async () => ({ status: "not_configured" }),
+      pingWorker: async () => ({ status: "not_configured" }),
       pingMailboxes: async () => ({ status: "not_configured" }),
     });
 

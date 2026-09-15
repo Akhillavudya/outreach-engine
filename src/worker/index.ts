@@ -5,6 +5,7 @@ import { flushSentry } from "@/server/clients/sentry";
 import { closeDatabase, pingDatabase } from "@/server/db";
 
 import { createBoss, ensureQueues } from "./boss";
+import { HEARTBEAT_INTERVAL_MS, startHeartbeat, type HeartbeatHandle } from "./heartbeat";
 import { calendarPushJob } from "./jobs/calendar-push";
 import { calendarSyncJob } from "./jobs/calendar-sync";
 import { enrollmentTickJob } from "./jobs/enrollment-tick";
@@ -102,6 +103,12 @@ async function main(): Promise<void> {
   // without a database is a process that looks healthy and does nothing.
   await pingDatabase();
 
+  // Before pg-boss, and awaited: the heartbeat is what makes this process
+  // visible to `/api/health`, and a worker that cannot record its own existence
+  // should fail here rather than run unnoticed. See `./heartbeat.ts` — the
+  // previous worker died in August and nothing reported it for a month.
+  const heartbeat = await startHeartbeat();
+
   const boss = createBoss("worker");
 
   boss.on("error", (error: unknown) => {
@@ -137,6 +144,8 @@ async function main(): Promise<void> {
   await boss.schedule(QUEUES.metricsRollup, METRICS_ROLLUP_CRON, {}, { tz: "UTC" });
 
   logger.info("worker started", {
+    instanceId: heartbeat.instanceId,
+    heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
     concurrency: env.WORKER_CONCURRENCY,
     queues: [
       QUEUES.enrollmentTick,
@@ -155,7 +164,7 @@ async function main(): Promise<void> {
     nodeEnv: env.NODE_ENV,
   });
 
-  installShutdownHandlers(boss);
+  installShutdownHandlers(boss, heartbeat);
 }
 
 /**
@@ -167,7 +176,7 @@ async function main(): Promise<void> {
  * between the Gmail call and the row update would leave a message that was
  * delivered but not recorded — which the operator would eventually re-send.
  */
-function installShutdownHandlers(boss: PgBoss): void {
+function installShutdownHandlers(boss: PgBoss, heartbeat: HeartbeatHandle): void {
   let stopping = false;
 
   const shutdown = (signal: string): void => {
@@ -177,6 +186,11 @@ function installShutdownHandlers(boss: PgBoss): void {
     }
     stopping = true;
     logger.info("shutting down", { signal });
+
+    // Stopped first, and deliberately not cleared from the table: the last beat
+    // stays as the worker's time of death, which is what `/api/health` reports
+    // and what an operator needs in order to ask what else stopped then.
+    heartbeat.stop();
 
     void (async () => {
       try {

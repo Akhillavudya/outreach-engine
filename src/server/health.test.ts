@@ -5,6 +5,7 @@ import { buildHealthReport, type HealthDeps } from "./health";
 const ok: HealthDeps = {
   pingDatabase: async () => {},
   pingQueue: async () => ({ status: "up" }),
+  pingWorker: async () => ({ status: "up" }),
   pingMailboxes: async () => ({ status: "up" }),
 };
 
@@ -76,6 +77,28 @@ describe("buildHealthReport", () => {
       });
 
       expect(report.status).toBe("degraded");
+    });
+
+    /**
+     * The regression this component was added for.
+     *
+     * A worker that has been dead for a month must not read as healthy, and the
+     * queue check cannot say so — it only ever asserted that the app could reach
+     * pg-boss, which stayed true the whole time nothing was consuming jobs.
+     */
+    it("degrades when the worker is down even though the queue is reachable", async () => {
+      const report = await buildHealthReport({
+        ...ok,
+        pingQueue: async () => ({ status: "up" }),
+        pingWorker: async () => ({
+          status: "down",
+          detail: "no worker heartbeat for 31d",
+        }),
+      });
+
+      expect(report.status).toBe("degraded");
+      expect(report.components.worker.status).toBe("down");
+      expect(report.components.queue.status).toBe("up");
     });
 
     it("errors only when the database is down", async () => {

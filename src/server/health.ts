@@ -27,6 +27,14 @@ export interface HealthReport {
   components: {
     database: ComponentHealth;
     queue: ComponentHealth;
+    /**
+     * Whether a worker process is alive — not whether the queue is reachable.
+     *
+     * These are different questions and the difference cost a month of silence:
+     * `queue` was `up` (the app could reach pg-boss) throughout a period when
+     * nothing was consuming jobs. See `src/server/worker-health.ts`.
+     */
+    worker: ComponentHealth;
     mailboxes: ComponentHealth;
   };
 }
@@ -71,9 +79,14 @@ async function probe(
 
 export interface HealthDeps {
   pingDatabase: () => Promise<void>;
-  /** Phase 5 replaces this with a real pg-boss queue-depth check. */
+  /**
+   * Whether the *app* can talk to pg-boss. Nothing more — in particular, not
+   * whether any worker is draining the queue. `pingWorker` answers that.
+   */
   pingQueue: () => Promise<Omit<ComponentHealth, "latencyMs">>;
-  /** Phase 5 replaces this with mailbox token/health status. */
+  /** Freshness of the worker's heartbeat row. */
+  pingWorker: () => Promise<Omit<ComponentHealth, "latencyMs">>;
+  /** Mailbox token/health status, summarised across the deployment. */
   pingMailboxes: () => Promise<Omit<ComponentHealth, "latencyMs">>;
 }
 
@@ -97,10 +110,15 @@ export interface HealthDeps {
  * route already caps them at `degraded` for the reason stated there: one
  * operator's expired Gmail grant is not a reason to pull the application.
  *
- * A down queue is still serious — nothing sends while it is down. It is
- * reported as `degraded`, which is visible in the body, on `/settings`, and is
- * the first thing `docs/RUNBOOK.md` tells the operator to look at. Loud, but
- * not fatal.
+ * The worker answers no for the same reason and more sharply: it is a different
+ * process on a different host. Restarting the app cannot bring it back, and
+ * 503ing the app because the worker died would take the operator's console away
+ * at the exact moment they need it to see that the worker died.
+ *
+ * A down queue or a down worker is still serious — nothing sends while either is
+ * down. Both are reported as `degraded`, which is visible in the body, on
+ * `/settings`, and is the first thing `docs/RUNBOOK.md` tells the operator to
+ * look at. Loud, but not fatal.
  */
 const FATAL_COMPONENTS = ["database"] as const;
 
@@ -115,16 +133,17 @@ function rollUp(components: HealthReport["components"]): HealthReport["status"] 
 }
 
 export async function buildHealthReport(deps: HealthDeps): Promise<HealthReport> {
-  const [database, queue, mailboxes] = await Promise.all([
+  const [database, queue, worker, mailboxes] = await Promise.all([
     probe("database", async () => {
       await deps.pingDatabase();
       return { status: "up" as const };
     }),
     probe("queue", deps.pingQueue),
+    probe("worker", deps.pingWorker),
     probe("mailboxes", deps.pingMailboxes),
   ]);
 
-  const components = { database, queue, mailboxes };
+  const components = { database, queue, worker, mailboxes };
   return {
     status: rollUp(components),
     version: process.env.npm_package_version ?? "0.0.0",

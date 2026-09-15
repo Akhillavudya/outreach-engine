@@ -21,9 +21,20 @@ primary_region = "bom"          # Mumbai — nearest to the operator (§1)
 # calls to Google. Giving it a public address would be a port open to the
 # internet on a process holding decrypted OAuth tokens, in exchange for nothing.
 #
-# The consequence is that Fly cannot health-check it over HTTP, which is why the
-# checks below are process-level. `/api/health` on the *app* reports the queue's
-# state (`src/app/api/health/route.ts`), and that is the operator-facing signal.
+# The consequence is that Fly cannot health-check it over HTTP at all. Fly's
+# `[checks]` are tcp or http only, so there is no check to write here — a
+# previous version of this comment claimed "the checks below are process-level"
+# and there were none, which is how this process stayed dead from 15 August to
+# 14 September with nobody told.
+#
+# The signal is a heartbeat instead. `src/worker/heartbeat.ts` writes a row to
+# `worker_heartbeats` every 30 seconds and `/api/health` on the *app* turns a
+# stale one into `worker: down` with its age attached. That check does not need
+# a port, which is the whole reason it works here.
+#
+# Note what `/api/health`'s `queue` component does *not* mean: it reports that
+# the app can reach pg-boss, never that anything is draining it. It read as
+# reassurance for a month. `worker` is the component to look at.
 
 [[vm]]
   size = "shared-cpu-1x"
@@ -41,6 +52,11 @@ primary_region = "bom"          # Mumbai — nearest to the operator (§1)
 # `enrollment.tick` every 5 minutes, `mailbox.sync` every 2. A worker that
 # sleeps is a follow-up that never goes out and a reply nobody sees — which
 # §10 names explicitly as "not done".
+#
+# `policy = "always"` restarts a process that *exits*. It does nothing for a
+# machine that was stopped, suspended or never came back from a failed deploy —
+# which is the class of failure that actually happened. Nothing in this file can
+# catch that; the heartbeat above is what does.
 [[restart]]
   policy = "always"
 

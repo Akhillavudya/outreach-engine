@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 
 import { pingDatabase } from "@/server/db";
 import { mailboxHealthSummary } from "@/server/db/queries/sending";
+import { latestHeartbeat } from "@/server/db/queries/worker";
 import { buildHealthReport } from "@/server/health";
 import { pingQueue } from "@/server/jobs/queue";
+import { describeWorker } from "@/server/worker-health";
 
 // Never cached, never prerendered — a stale health check is worse than none.
 export const dynamic = "force-dynamic";
@@ -13,6 +15,15 @@ export async function GET() {
   const report = await buildHealthReport({
     pingDatabase,
 
+    /**
+     * Whether the app can reach pg-boss — and nothing more.
+     *
+     * Worth stating because this check was read as more than it is. `up` here
+     * means the queue's tables answered a query from *this* process. It says
+     * nothing about whether any worker is consuming what is in them, which is
+     * why `pingWorker` below exists and why it is a separate component rather
+     * than folded into this one.
+     */
     pingQueue: async () => {
       const result = await pingQueue();
       return result.ok
@@ -22,6 +33,15 @@ export async function GET() {
             detail: result.error ?? "the queue could not be reached",
           };
     },
+
+    /**
+     * Whether a worker process is alive.
+     *
+     * The worker has no HTTP listener by design (`fly.toml`), so its heartbeat
+     * row is the only thing that can answer this. `describeWorker` holds the
+     * staleness rule and the wording.
+     */
+    pingWorker: async () => describeWorker(await latestHeartbeat(), new Date()),
 
     /**
      * Mailbox health, and only the part a probe can answer.
