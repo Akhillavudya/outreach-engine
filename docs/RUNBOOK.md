@@ -33,17 +33,28 @@ that is fixed.
 **2. Is the worker running?**
 
 ```bash
-fly logs -a outreach-worker
+curl -s https://YOUR_DOMAIN/api/health | jq .components.worker
 ```
 
-You want recent lines. The worker is never idle for long: `mailbox.sync` runs
-every 2 minutes and `enrollment.tick` every 5. **More than ten minutes of
-silence means it is not running**, whatever Fly's dashboard says.
+`up` means a worker wrote a heartbeat within the last two minutes. `down` means
+it has not, and the detail says for how long:
 
-`components.queue` in the health check answers a related but different question:
-the app's view of pg-boss. `queue: down` with a live worker means the app cannot
-reach the queue tables; `queue: up` with a dead worker is possible for a few
-minutes, because the tables are still there and still readable.
+```json
+{ "status": "down", "detail": "no worker heartbeat for 31d — jobs are queued but nothing is running them" }
+```
+
+That is the check to trust. `fly logs -a outreach-worker` is still the place to
+find out *why*, but absence of logs is easy to misread and the heartbeat is not:
+the worker is never idle for long — `mailbox.sync` runs every 2 minutes and
+`enrollment.tick` every 5 — and it writes a heartbeat every 30 seconds
+regardless.
+
+**`components.queue` answers a different question and must not be read as this
+one.** It is the *app's* view of pg-boss: `queue: down` means the app cannot
+reach the queue tables. `queue: up` means only that it can — the tables are
+readable whether or not anything is consuming them. In the 15 August incident
+the worker was dead for a month while `queue` stayed `up` the entire time; the
+`worker` component exists because of that month.
 
 **3. Did anything actually go out today?**
 
@@ -68,6 +79,12 @@ the worker log: `mailbox.healthcheck` warnings, or send failures mentioning
 
 A mailbox has three states: `healthy`, `degraded`, `disconnected`.
 `mailbox.healthcheck` runs hourly and moves it between them.
+
+**Calendar faults are not mailbox faults.** `calendarStatus` is a separate
+column and the send path never reads it, so a mailbox showing *Calendar sync is
+off* on `/settings` is still sending. If you are here because nothing is going
+out, a blocked calendar is not the cause — see
+[Calendar sync is off](#calendar-sync-is-off).
 
 **Check.**
 
@@ -130,11 +147,26 @@ tick, by design.
 **b. Is the worker alive?**
 
 ```bash
-fly status -a outreach-worker
-fly logs -a outreach-worker
+curl -s https://YOUR_DOMAIN/api/health | jq .components.worker
 ```
 
-Nothing in ten minutes = not running. `fly apps restart outreach-worker`.
+`down` is conclusive — the heartbeat is written every 30 seconds and the detail
+carries its age. Then:
+
+```bash
+fly status -a outreach-worker
+fly logs -a outreach-worker
+fly apps restart -a outreach-worker
+```
+
+This is the fault that produced the 15 August incident, and it is worth knowing
+its shape. `fly.toml` gives the worker no HTTP listener on purpose, so Fly cannot
+health-check it and `[[restart]] policy = "always"` only covers a process that
+*exits* — not a machine that was stopped, suspended, or never came back from a
+failed deploy. The heartbeat is the only thing that catches that class. If
+`worker` is `down` and `fly status` shows the machine running, the process is
+wedged rather than gone: restart it and read the logs from before the last
+heartbeat, which the health detail dates for you.
 
 **c. Is the queue actually deep?** Against the database:
 
@@ -244,6 +276,46 @@ the message up again once its blocking condition is gone.
 3. Within five minutes, an `enrollment.tick` line appears in the log.
 4. Within fifteen, `/analytics` shows sends today above zero — assuming anything
    was due.
+
+---
+
+## Calendar sync is off
+
+**Symptom.** `/settings` shows *Calendar sync is off — sending is unaffected* on
+a mailbox. Meetings are not appearing in Google Calendar, and changes made there
+are not read back. In the worker log: `calendar push skipped` with
+`reason: calendar_blocked`.
+
+**This does not stop email.** Worth stating plainly, because it used to. A
+calendar failure marked the whole mailbox `degraded`, and the pre-send chain
+refuses anything that is not `healthy` — so an account that had never opened
+Google Calendar had all of its outreach silently stopped. Calendar health now
+lives in its own `calendarStatus` column that the send path does not read. If
+nothing is sending, the cause is elsewhere: go back to
+[Queue backed up](#queue-backed-up-or-nothing-is-sending).
+
+**Two causes, two different fixes.** The message on the card tells you which.
+
+*"This Google account has never opened Google Calendar."* — Google answers
+`403 notACalendarUser`. The grant is correct and **reconnecting will not help**.
+Sign in at <https://calendar.google.com> once as the sending account and accept
+the terms. The next `calendar.push` or `calendar.sync` clears the warning by
+itself; nothing has to be dismissed.
+
+*"Google refused the calendar request … Reconnect the mailbox if this
+persists."* — the grant predates Phase 8 and has no `calendar.events` scope.
+Google cannot widen an existing grant, so reconnect the mailbox from `/settings`.
+Nothing already sent is affected.
+
+**Confirm.** `/settings` no longer shows the notice, and:
+
+```sql
+select email, status, calendar_status, calendar_error from mailboxes;
+```
+
+`status` should be `healthy` and `calendar_status` `healthy`. If `status` is
+`degraded` while `calendar_status` is `healthy`, that is a genuine Gmail problem
+— see [Mailbox disconnected](#mailbox-disconnected).
 
 ---
 

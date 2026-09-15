@@ -57,3 +57,4 @@ next-env.d.ts
 # database dumps — every one is a complete copy of every lead's personal data,
 # and §3.2's deletion guarantee cannot reach a file in git history
 /backups/
+.backups/

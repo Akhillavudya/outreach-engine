@@ -53,7 +53,7 @@ function scriptedProvider(replies: string[]): LlmProvider & { calls: LlmRequest[
 function reply(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     subject: "checkout leaks",
-    body: "Hi Jane,\n\nShort note.\n\nAkhil\nFrontage\nbyfrontage.com",
+    body: "Hi Jane,\n\nShort note.\n\nAkhil Lavudya\nhttps://github.com/Akhillavudya",
     personalisationHook: "uses Shopify and Klaviyo",
     confidence: "high",
     missingContext: [],

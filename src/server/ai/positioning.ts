@@ -37,14 +37,23 @@
 export const identity = {
   name: "Akhil Lavudya",
   /**
-   * The sending identity. A personal address is deliberate for now: at the
-   * volume this sends by hand it delivers fine, and a brand-new domain with no
-   * sending history is the thing spam filters distrust most.
+   * The sending identity.
    *
-   * When the personal domain is bought, change this and `signOff` together and
-   * seed a new prompt version. Nothing else in the codebase reads it.
+   * `byfrontage.com` was registered as a trading name for selling websites.
+   * That business is retired — cold email is now used only to ask founders for
+   * work, and the domain is reused as a plain personal domain. Nothing in the
+   * email says "Frontage": the word appears only inside this address, and the
+   * sign-off carries {@link signOffLink} instead. A reader sees a person with
+   * their own domain, which is what it now is.
+   *
+   * The domain has no sending history, which is the thing spam filters distrust
+   * most — so the warm-up ramp (`mailbox.warmupStartedAt`) is not optional here
+   * the way it was on an aged Gmail. Start it before the first real prospect.
+   *
+   * Changing this does not change any prompt already seeded; prompts are
+   * immutable by version. Seed a new version after editing.
    */
-  email: "akhillavudya4567@gmail.com",
+  email: "akhil@byfrontage.com",
   github: "https://github.com/Akhillavudya",
   /**
    * The portfolio. Empty until it is deployed somewhere a stranger can open.

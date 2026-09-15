@@ -15,6 +15,10 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Throwaway probes, gitignored — not application code.
     "scripts/__*",
+    // Retired files kept only so a deletion is recoverable. They are snapshots
+    // of code that already left the tree, so linting them reports problems
+    // nobody can act on without un-retiring the file.
+    ".backups/**",
   ]),
   ...nextVitals,
   ...nextTs,
