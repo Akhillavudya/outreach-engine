@@ -193,6 +193,15 @@ export async function accessTokenFor(
   }
 }
 
+/**
+ * Marks the mailbox as unable to send.
+ *
+ * Not a soft warning: `evaluateSendChecks` refuses every message from a mailbox
+ * that is not `healthy`, so this stops outreach until something sets it back.
+ * Reserve it for faults that genuinely prevent *sending* — a Gmail token that
+ * would not refresh, a Gmail 403. A fault in an adjacent feature belongs in
+ * that feature's own column; see {@link markCalendarBlocked}.
+ */
 export async function markDegraded(
   data: ScopedDb,
   mailboxId: string,
@@ -214,6 +223,52 @@ export async function markDisconnected(
     mailboxId,
     { status: "disconnected", lastError: reason },
     "mailbox.disconnected",
+  );
+}
+
+/**
+ * Records that Google Calendar is unusable for this mailbox — and, crucially,
+ * does not touch `status`.
+ *
+ * This function exists because the obvious thing was tried and was wrong. A
+ * calendar failure used to call {@link markDegraded}; the call site's own
+ * comment explained that sending must survive a calendar problem, and then
+ * `evaluateSendChecks` refused every message because the mailbox was no longer
+ * `healthy`. An operator who had never opened Google Calendar had their entire
+ * outreach silently stopped by a feature they were not using.
+ *
+ * The separation is the fix. `status` means "can this mailbox send"; nothing
+ * about a calendar may write to it. See `calendarStatus` in the schema.
+ */
+export async function markCalendarBlocked(
+  data: ScopedDb,
+  mailboxId: string,
+  reason: string,
+): Promise<void> {
+  await data.mailboxes.update(
+    mailboxId,
+    { calendarStatus: "blocked", calendarError: reason },
+    "mailbox.calendar_blocked",
+  );
+}
+
+/**
+ * Records a calendar call that worked.
+ *
+ * Clearing on success is what keeps {@link markCalendarBlocked} from being a
+ * one-way door: the operator opens calendar.google.com, the next push succeeds,
+ * and the warning disappears without anyone having to remember to dismiss it.
+ * Written unconditionally rather than only when previously blocked — one extra
+ * update per calendar write is cheaper than a read to decide.
+ */
+export async function markCalendarHealthy(
+  data: ScopedDb,
+  mailboxId: string,
+): Promise<void> {
+  await data.mailboxes.update(
+    mailboxId,
+    { calendarStatus: "healthy", calendarError: null },
+    "mailbox.calendar_healthy",
   );
 }
 

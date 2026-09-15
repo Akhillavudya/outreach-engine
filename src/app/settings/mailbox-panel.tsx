@@ -44,6 +44,17 @@ export interface MailboxView {
    * "errors say what happened and what to do" exists to prevent.
    */
   canReadReplies: boolean;
+  /**
+   * Whether Google Calendar works for this mailbox.
+   *
+   * Shown separately from `status`, and that separation is the point: a blocked
+   * calendar used to mark the whole mailbox degraded, which stopped every send.
+   * It now costs meeting sync and nothing else, and the notice below says so in
+   * as many words — an operator who sees a red badge assumes their outreach has
+   * stopped, and they would have been right to.
+   */
+  calendarStatus: "unknown" | "healthy" | "blocked";
+  calendarError: string | null;
   dailyCap: number;
   windowStart: number;
   windowEnd: number;
@@ -158,6 +169,20 @@ function MailboxCard({
               : "This mailbox is not sending"}
           </AlertTitle>
           <AlertDescription>{mailbox.lastError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {mailbox.calendarStatus === "blocked" && mailbox.calendarError ? (
+        <Alert>
+          <AlertTitle>Calendar sync is off — sending is unaffected</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <span>{mailbox.calendarError}</span>
+            <span className="text-muted-foreground">
+              Booked calls are still recorded here and emails still go out. Until this is
+              fixed, meetings are not written to Google Calendar and changes made there
+              are not read back.
+            </span>
+          </AlertDescription>
         </Alert>
       ) : null}
 

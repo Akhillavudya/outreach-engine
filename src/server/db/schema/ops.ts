@@ -115,3 +115,51 @@ export const metricsRollups = pgTable(
   // only question anyone asks of this table is "how old is what I am reading".
   (t) => [uniqueIndex("metrics_rollups_view_key").on(t.viewName)],
 );
+
+/**
+ * Proof that a worker process is alive — the missing half of `/api/health`.
+ *
+ * **Why this table exists.** `fly.toml` gives the worker no HTTP listener, by
+ * design: it polls Postgres and calls Google, and a public port on a process
+ * holding decrypted OAuth tokens buys nothing. The consequence is that nothing
+ * health-checks it. `/api/health` reported `queue: up` — which only ever meant
+ * "the *app* can reach pg-boss" — and read as reassurance while the worker had
+ * in fact been dead for a month and every enrolment was sitting unclaimed.
+ *
+ * A heartbeat is the one signal that survives having no listener. The worker
+ * already holds the database connection it needs, the app already reads that
+ * database, and a row with a timestamp on it cannot claim to be alive while the
+ * process that writes it is not running.
+ *
+ * **Not workspace-scoped, and it cannot be.** A worker serves every tenant.
+ * Same reasoning as `metricsRollups` above: no tenant data, nothing for §0
+ * rule 9 to guard.
+ */
+export const workerHeartbeats = pgTable(
+  "worker_heartbeats",
+  {
+    id: primaryId(),
+    /**
+     * Which process this row belongs to — `FLY_MACHINE_ID` in production, a
+     * per-process uuid anywhere else.
+     *
+     * Keyed by instance rather than a single fixed row so a redeploy overlap,
+     * or an accidental second worker, is *visible* as two rows instead of two
+     * processes fighting over one.
+     */
+    instanceId: text().notNull(),
+    /** `FLY_REGION`, or null off Fly. Context for a heartbeat that stopped. */
+    region: text(),
+    /** Package version the process is running. */
+    version: text(),
+    /** When this process started. A rising value means it is restart-looping. */
+    startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Last beat. Everything the probe decides, it decides from this column. */
+    beatAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("worker_heartbeats_instance_key").on(t.instanceId),
+    index("worker_heartbeats_beat_idx").on(t.beatAt),
+  ],
+);

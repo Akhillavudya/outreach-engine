@@ -113,6 +113,13 @@
       "when": 1789329991521,
       "tag": "0015_equal_paladin",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1789387572559,
+      "tag": "0016_panoramic_thunderbolt",
+      "breakpoints": true
     }
   ]
 }

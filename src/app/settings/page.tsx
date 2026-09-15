@@ -79,6 +79,10 @@ export default async function SettingsPage(): Promise<React.JSX.Element> {
         // Read from the grant Google actually issued, not from what was asked
         // for — a Phase 5 mailbox holds a send-only one until it is reconnected.
         canReadReplies: canSync(mailbox),
+        // Reported separately from `status` on purpose — a calendar fault must
+        // never read as "this mailbox has stopped sending".
+        calendarStatus: canSyncCalendar(mailbox) ? mailbox.calendarStatus : "unknown",
+        calendarError: mailbox.calendarError,
         dailyCap: mailbox.dailyCap,
         windowStart: mailbox.windowStart,
         windowEnd: mailbox.windowEnd,

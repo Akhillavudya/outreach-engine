@@ -43,6 +43,17 @@ export type CalendarErrorKind =
   | "unauthorized"
   /** The grant predates Phase 8 and has no calendar scope. Needs a reconnect. */
   | "forbidden"
+  /**
+   * The account has never opened Google Calendar, so it has no calendar at all.
+   *
+   * Google answers a perfectly-scoped request with `403 notACalendarUser`:
+   * "The user must be signed up for Google Calendar." Reconnecting does not
+   * help — the grant is already correct — which is why this is its own kind
+   * rather than a flavour of {@link CalendarErrorKind} `forbidden`. The fix is
+   * for a human to open calendar.google.com once as that account, and the
+   * message below is the only place the operator will be told so.
+   */
+  | "not_enabled"
   | "rate_limited"
   /** The stored `syncToken` is too old. Re-list in full — not a failure. */
   | "sync_token_expired"
@@ -61,9 +72,20 @@ export class CalendarError extends Error {
     this.name = "CalendarError";
   }
 
-  /** Whether the mailbox owner has to do something before this can work. */
+  /** Whether reconnecting the mailbox would fix this. */
   get needsReconnect(): boolean {
     return this.kind === "forbidden";
+  }
+
+  /**
+   * Whether a human has to do something before calendar sync can work again.
+   *
+   * Wider than {@link needsReconnect}, because not every terminal calendar
+   * fault is a grant problem — and the caller's decision ("stop retrying, put
+   * this in front of the operator") is the same either way.
+   */
+  get needsAttention(): boolean {
+    return this.kind === "forbidden" || this.kind === "not_enabled";
   }
 }
 
@@ -165,6 +187,40 @@ function detailFrom(body: string | undefined): string | null {
   return null;
 }
 
+/**
+ * Google's machine-readable reason for a 4xx, e.g. `notACalendarUser`,
+ * `insufficientPermissions`, `rateLimitExceeded`.
+ *
+ * It lives at `error.errors[0].reason` and is the only part of a 403 body that
+ * separates "the grant is wrong" from "the account has no calendar" from "you
+ * are going too fast" — three faults with three different remedies that share
+ * one status code. The human message is matched as a fallback, because the
+ * `errors` array is a legacy field Google does not promise on every endpoint.
+ */
+function reasonFrom(body: string | undefined): string | null {
+  if (!body) return null;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const error = (parsed as { error?: unknown }).error;
+    const errors = (error as { errors?: unknown } | undefined)?.errors;
+    if (Array.isArray(errors) && errors.length > 0) {
+      const reason = (errors[0] as { reason?: unknown }).reason;
+      if (typeof reason === "string") return reason;
+    }
+  } catch {
+    // Not JSON. The message and status still reach the caller.
+  }
+  return null;
+}
+
+/** Google's 403 reasons that mean "slow down", not "you may not do this". */
+const QUOTA_REASONS = new Set([
+  "rateLimitExceeded",
+  "userRateLimitExceeded",
+  "quotaExceeded",
+  "dailyLimitExceeded",
+]);
+
 function mapError(cause: unknown, action: string): CalendarError {
   if (!(cause instanceof HttpError)) {
     return new CalendarError(`${action} failed unexpectedly.`, "unknown", { cause });
@@ -182,8 +238,32 @@ function mapError(cause: unknown, action: string): CalendarError {
   }
 
   if (status === 403) {
-    // Either the grant has no calendar scope, or the project is out of quota.
-    // Both need a human; only the message separates them.
+    const reason = reasonFrom(cause.context.body);
+
+    // Three different faults arrive as 403, and conflating them is how an
+    // operator ends up reconnecting a mailbox that was never disconnected.
+
+    if (
+      reason === "notACalendarUser" ||
+      (detail ?? "").toLowerCase().includes("must be signed up for google calendar")
+    ) {
+      return new CalendarError(
+        "This Google account has never opened Google Calendar, so it has no calendar to write to. Sign in at calendar.google.com once as this account — the mailbox's permissions are already correct and do not need reconnecting.",
+        "not_enabled",
+        { cause },
+      );
+    }
+
+    if (reason !== null && QUOTA_REASONS.has(reason)) {
+      // A quota 403 is a retry, not a permission problem. Treated as
+      // `forbidden` it would park the calendar as broken over a busy minute.
+      return new CalendarError(
+        `Google is rate-limiting calendar requests: ${detail ?? reason}. It will be retried.`,
+        "rate_limited",
+        { cause },
+      );
+    }
+
     return new CalendarError(
       `Google refused the calendar request: ${detail ?? "the grant may not include calendar access"}. Reconnect the mailbox if this persists.`,
       "forbidden",

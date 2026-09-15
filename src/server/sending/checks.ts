@@ -34,6 +34,16 @@ export interface SendCheckInput {
     sendingPaused: boolean;
   };
   mailbox: {
+    /**
+     * Gmail health *only*.
+     *
+     * This field is the reason `mailboxes` has a separate `calendarStatus`
+     * column. The check below refuses anything that is not `healthy`, so
+     * whatever writes here decides whether the operator's outreach runs. A
+     * Google Calendar failure used to write here, and stopped every send for an
+     * account that had simply never opened Calendar. Nothing outside the
+     * *sending* path may set this — see `markCalendarBlocked` in `./mailbox.ts`.
+     */
     status: "healthy" | "degraded" | "disconnected";
     timezone: string;
     sendingDays: readonly number[];
@@ -167,6 +177,10 @@ export function evaluateSendChecks(input: SendCheckInput): SendDecision {
     };
   }
 
+  // Strictly `healthy`: `degraded` means the last attempt to get a Gmail token
+  // failed, and sending on a mailbox whose credentials are in doubt is worse
+  // than not sending. That strictness is only defensible because `degraded` now
+  // means one thing — see the comment on `status` above.
   if (input.mailbox.status !== "healthy") {
     return {
       allowed: false,

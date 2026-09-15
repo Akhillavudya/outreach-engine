@@ -2,7 +2,11 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import { eq } from "drizzle-orm";
 
-import type { GoogleIdentity, GoogleTokens } from "@/server/clients/google";
+import {
+  CALENDAR_SCOPE,
+  type GoogleIdentity,
+  type GoogleTokens,
+} from "@/server/clients/google";
 import type { ScopedDb } from "@/server/db/scoped";
 
 import { markDisconnected, storeTokens, type Mailbox } from "./mailbox";
@@ -137,6 +141,25 @@ export async function connectMailbox(
   const mailbox = await storeTokens(data, mailboxId, input.tokens);
   if (!mailbox) {
     throw new Error(`Mailbox ${mailboxId} vanished while connecting.`);
+  }
+
+  // A grant that now carries the calendar scope has answered whatever the
+  // blocked-calendar notice was asking for, so the notice goes.
+  //
+  // Cleared here rather than in `storeTokens`, which also runs on every hourly
+  // token refresh — clearing there would make a genuine block disappear and
+  // reappear once an hour. A reconnect is the operator doing something; a
+  // refresh is not.
+  if (
+    mailbox.calendarStatus === "blocked" &&
+    (mailbox.grantedScopes ?? "").split(/\s+/).includes(CALENDAR_SCOPE)
+  ) {
+    const reconnected = await data.mailboxes.update(
+      mailbox.id,
+      { calendarStatus: "unknown", calendarError: null },
+      "mailbox.calendar_reconnected",
+    );
+    return { mailbox: reconnected ?? mailbox, created: !existing };
   }
 
   return { mailbox, created: !existing };

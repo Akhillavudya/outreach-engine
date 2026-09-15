@@ -9,7 +9,12 @@ import {
   type CalendarEvent,
 } from "@/server/clients/google";
 import type { ScopedDb } from "@/server/db/scoped";
-import { accessTokenFor, markDegraded, type Mailbox } from "@/server/sending/mailbox";
+import {
+  accessTokenFor,
+  markCalendarBlocked,
+  markCalendarHealthy,
+  type Mailbox,
+} from "@/server/sending/mailbox";
 
 import { MEETING_POLICY, stageFor, type MeetingEvent } from "./stage";
 
@@ -67,8 +72,15 @@ export interface CalendarDeps {
 export type PushOutcome =
   | { kind: "written"; eventId: string }
   | { kind: "removed" }
-  /** No mailbox, no calendar grant, or nothing to write. Not a failure. */
-  | { kind: "skipped"; reason: "no_mailbox" | "no_scope" | "no_event" };
+  /**
+   * No mailbox, no calendar grant, nothing to write, or a calendar Google will
+   * not let this account use. Not a failure — and specifically not something
+   * that may interfere with sending.
+   */
+  | {
+      kind: "skipped";
+      reason: "no_mailbox" | "no_scope" | "no_event" | "calendar_blocked";
+    };
 
 /**
  * Makes Google's calendar match one meeting.
@@ -111,6 +123,7 @@ export async function pushMeetingToCalendar(
         { googleEventId: null, googleSyncedAt: now },
         "meeting.calendar_removed",
       );
+      await markCalendarHealthy(data, mailbox.id);
       return { kind: "removed" };
     }
 
@@ -140,13 +153,22 @@ export async function pushMeetingToCalendar(
       "meeting.calendar_written",
     );
 
+    await markCalendarHealthy(data, mailbox.id);
+
     return { kind: "written", eventId: event.id };
   } catch (cause) {
-    if (cause instanceof CalendarError && cause.needsReconnect) {
-      // Degraded, not disconnected: sending still works on a grant that lacks
-      // only the calendar scope, and marking the mailbox disconnected would
-      // stop outreach over a calendar problem.
-      await markDegraded(data, mailbox.id, cause.message);
+    if (cause instanceof CalendarError && cause.needsAttention) {
+      // Recorded against the *calendar*, never against `status`. Sending works
+      // fine on a grant that cannot reach a calendar, and the previous version
+      // of this line marked the mailbox degraded — which `evaluateSendChecks`
+      // reads as "do not send", stopping all outreach over a calendar problem.
+      // That was exactly the outcome the comment here claimed to be avoiding.
+      await markCalendarBlocked(data, mailbox.id, cause.message);
+      // Returned rather than thrown. A grant with no calendar scope, and an
+      // account with no calendar at all, are both terminal until a human acts:
+      // five retries would produce five identical 403s and a dead-letter that
+      // says nothing the settings screen does not already say.
+      return { kind: "skipped", reason: "calendar_blocked" };
     }
     throw cause;
   }
@@ -204,8 +226,11 @@ export async function pullCalendarChanges(
     });
   } catch (cause) {
     if (!(cause instanceof CalendarError) || cause.kind !== "sync_token_expired") {
-      if (cause instanceof CalendarError && cause.needsReconnect) {
-        await markDegraded(data, mailbox.id, cause.message);
+      if (cause instanceof CalendarError && cause.needsAttention) {
+        // Same rule as the push path: a calendar fault is recorded against the
+        // calendar. Nothing here may make the mailbox stop sending.
+        await markCalendarBlocked(data, mailbox.id, cause.message);
+        return result;
       }
       throw cause;
     }
@@ -232,6 +257,9 @@ export async function pullCalendarChanges(
     {
       calendarSyncToken: changes.nextSyncToken ?? mailbox.calendarSyncToken,
       calendarSyncedAt: now,
+      // A pull that completed is proof the calendar works again.
+      calendarStatus: "healthy",
+      calendarError: null,
     },
     "mailbox.calendar_synced",
   );

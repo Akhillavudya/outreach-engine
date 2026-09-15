@@ -1,4 +1,5 @@
 import type {
+  calendarStatus,
   campaignStatus,
   enrollmentStatus,
   leadStage,
@@ -34,6 +35,8 @@ export type SkipReason = Values<typeof skipReason>;
 export type MessageStatus = Values<typeof messageStatus>;
 export type LeadStage = Values<typeof leadStage>;
 export type MailboxStatus = Values<typeof mailboxStatus>;
+/** Whether Google Calendar works for a mailbox. Never read by the send path. */
+export type CalendarStatus = Values<typeof calendarStatus>;
 export type CampaignStatus = Values<typeof campaignStatus>;
 export type EnrollmentStatus = Values<typeof enrollmentStatus>;
 export type SequenceChannel = Values<typeof sequenceChannel>;

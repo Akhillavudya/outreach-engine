@@ -31,6 +31,29 @@ export const mailboxStatus = pgEnum("mailbox_status", [
   "disconnected",
 ]);
 
+/**
+ * Calendar health, kept separate from {@link mailboxStatus} on purpose.
+ *
+ * They used to be one column, and that was a bug with teeth: a Google Calendar
+ * failure marked the whole mailbox `degraded`, and the pre-send chain in
+ * `src/server/sending/checks.ts` refuses anything that is not `healthy` — so a
+ * calendar the operator had simply never opened silently stopped all outreach.
+ * The comment at the `markDegraded` call site said that must not happen; the
+ * check said otherwise, and the check won.
+ *
+ * Two columns make the intent enforceable rather than aspirational. `status`
+ * answers "can this mailbox send", `calendarStatus` answers "can this mailbox
+ * write meetings to a calendar", and nothing in the send path reads the second.
+ *
+ * `unknown` is the starting state: no calendar write has been attempted yet, so
+ * neither "healthy" nor "blocked" would be true.
+ */
+export const calendarStatus = pgEnum("calendar_status", [
+  "unknown",
+  "healthy",
+  "blocked",
+]);
+
 export const workspaces = pgTable("workspaces", {
   id: primaryId(),
   name: text().notNull(),
@@ -198,6 +221,16 @@ export const mailboxes = pgTable(
      */
     calendarSyncToken: text(),
     calendarSyncedAt: timestamp({ withTimezone: true }),
+    /**
+     * Whether Google Calendar is usable for this mailbox — see
+     * {@link calendarStatus} for why this is not folded into `status`.
+     *
+     * Never consulted by the send path. A blocked calendar costs the operator
+     * meeting sync, and nothing else.
+     */
+    calendarStatus: calendarStatus().notNull().default("unknown"),
+    /** Why the calendar is blocked, in the operator's words. Null when it is not. */
+    calendarError: text(),
     dailyCap: integer().notNull().default(50),
     /** §3.3: the ramp is a function of this timestamp, so it cannot be bypassed. */
     warmupStartedAt: timestamp({ withTimezone: true }),
