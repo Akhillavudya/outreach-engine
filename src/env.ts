@@ -65,6 +65,17 @@ const serverSchema = z.object({
   APOLLO_API_KEY: z.string().min(1).optional(),
   HUNTER_API_KEY: z.string().min(1).optional(),
 
+  // --- Email verification -------------------------------------------------
+  /**
+   * Which {@link EmailVerifier} an import uses when the caller does not name
+   * one. `dns` is free and unlimited; `hunter` costs a credit per address and
+   * answers questions DNS cannot (`catch_all`, a real mailbox check).
+   *
+   * Defaults to `dns` on purpose — see `leads/verification/registry.ts` for
+   * why setting `HUNTER_API_KEY` must not silently change what an import costs.
+   */
+  EMAIL_VERIFIER: z.enum(["dns", "hunter"]).default("dns"),
+
   // --- Transactional email ------------------------------------------------
   /**
    * Must be a different sending domain than outreach (Section 2). Optional:
@@ -107,6 +118,14 @@ function checkProviderKeys(v: z.infer<typeof serverSchema>, ctx: z.RefinementCtx
       code: "custom",
       path: ["ANTHROPIC_API_KEY"],
       message: "required when LLM_PROVIDER=anthropic",
+    });
+  }
+  if (v.EMAIL_VERIFIER === "hunter" && !v.HUNTER_API_KEY) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["HUNTER_API_KEY"],
+      message:
+        "required when EMAIL_VERIFIER=hunter (key: https://hunter.io/api-keys). Unset EMAIL_VERIFIER to fall back to the free DNS check.",
     });
   }
   if (Boolean(v.AUTH_GOOGLE_ID) !== Boolean(v.AUTH_GOOGLE_SECRET)) {

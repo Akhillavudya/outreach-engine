@@ -7,7 +7,7 @@ import { columnMappingSchema } from "../csv/mapping";
 import { ingestBatch, type IngestOutcome } from "../ingest";
 import { readCsvRows, type CsvRow } from "../sources/csv";
 import { csvSource } from "../sources/csv";
-import { createDnsVerifier } from "../verification/dns";
+import { defaultVerifier } from "../verification/registry";
 import type { EmailVerifier } from "../verification/types";
 import { normaliseRawLead, type NormalisedLead, type RowIssue } from "../validate";
 
@@ -157,7 +157,7 @@ export async function runImport(
   const verifier =
     options.verifier === undefined
       ? settings.verifyEmails
-        ? createDnsVerifier()
+        ? defaultVerifier()
         : null
       : options.verifier;
 

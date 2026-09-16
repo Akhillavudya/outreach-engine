@@ -1267,3 +1267,48 @@ The archive always travels over a pipe rather than as a path argument, because
 path. Deleting a dump matters: `backups/` is in `.gitignore`, since a dump is a
 complete copy of every lead's personal data and §3.2's deletion right cannot
 reach into git history.
+
+## D51 — Apollo and Hunter spend money per row, so the defaults never do
+
+The two adapters landed together (`src/server/leads/sources/apollo.ts`,
+`hunter.ts`) once there were keys to run them with, and everything downstream of
+`RawLead` took them unchanged — which is the whole claim §3.1's seam was making.
+Three decisions inside them are worth writing down, because all three are about
+cost, and cost is the thing a provider adapter gets wrong quietly.
+
+**A locked Apollo email is dropped, never imported.** A search result the plan
+has not unlocked carries the literal string `email_not_unlocked@domain.com`. It
+is syntactically valid, it survives normalisation, and the DNS verifier calls it
+`valid` because `domain.com` genuinely accepts mail — so nothing between the
+adapter and the send path would catch it. It would hard-bounce, which §3.3 names
+as the fastest way to damage a sending domain. The placeholder is recognised in
+the client (`isLockedEmail`) and the row yields with `email: null`, keeping the
+name, title and LinkedIn URL that are still worth having.
+
+**Revealing an email is opt-in per run.** `people/match` costs an export credit
+per person whether or not it finds anything. `--reveal-emails` is off by default,
+and the CLI prints what the run will spend before it spends it.
+
+**Setting `HUNTER_API_KEY` does not change what an import costs.** Hunter's
+verifier answers questions the DNS one cannot — `catch_all`, a real mailbox check
+— and costs a credit per address. Selecting it automatically because a key
+happened to be present would mean configuring a *lead source* silently made every
+CSV import spend verification credits: a 500-row file is ten times Hunter's free
+monthly allowance, discovered halfway through a run. So `EMAIL_VERIFIER` selects
+it explicitly, defaults to `dns`, and `src/env.ts` refuses `hunter` without a key.
+
+### Why the entry point is a script and not a page
+
+`scripts/source-leads.ts`, not a search screen. A provider search is not a
+mid-flow action like a CSV upload: it spends money per run, it wants to be
+edited and re-run, and a half-right query in a UI costs credits with nothing to
+show for them. The script is ~200 lines against a page's several hundred, and it
+calls `runSourceImport` — the same path a page will call when there is one.
+
+`runSourceImport` is a second runner beside `runImport` rather than a branch
+inside it, because the two differ where it matters: a file exists in full before
+the run starts, so it can be previewed, counted and replayed from
+`imports.rawCsv`. A provider search cannot be replayed — the same query run twice
+costs twice and may answer differently — so there is no preview, no stored
+payload, and no total to show progress against. What they share is everything
+after `RawLead`, and neither re-implements any of it.

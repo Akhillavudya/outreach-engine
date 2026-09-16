@@ -288,6 +288,7 @@ CALCOM_WEBHOOK_SECRET=
 GOOGLE_PLACES_API_KEY=
 APOLLO_API_KEY=            # optional
 HUNTER_API_KEY=            # optional
+EMAIL_VERIFIER=dns         # dns (free) or hunter (one credit per address)
 SENTRY_DSN=
 NEXT_PUBLIC_APP_URL=
 WORKER_CONCURRENCY=5

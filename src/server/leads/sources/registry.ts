@@ -1,6 +1,14 @@
+import { apolloSource } from "./apollo";
 import { csvSource } from "./csv";
+import { hunterSource } from "./hunter";
 import { manualSource } from "./manual";
-import type { LeadSource, LeadSourceId, SearchParams } from "./types";
+import type {
+  LeadSource,
+  LeadSourceId,
+  RawLead,
+  SearchParams,
+  SourceContext,
+} from "./types";
 
 /**
  * The installed lead sources — `PLAN.md` §3.1.
@@ -10,14 +18,20 @@ import type { LeadSource, LeadSourceId, SearchParams } from "./types";
  * `sourceDetail` provenance and in the consent-basis handling without any of
  * those being edited.
  *
+ * `apollo` and `hunter` were absent here until the operator bought keys for
+ * them. The argument for leaving them out was about money, never about design
+ * — "no free tier worth building against" (`docs/FREE_TIER.md`) — and it
+ * stopped applying the moment there was a key. Everything downstream of
+ * `RawLead` took them without a change, which is what §3.1's seam was for.
+ * Both still report themselves unconfigured rather than throwing when the key
+ * is absent, so a missing key greys the adapter out instead of breaking the
+ * picker.
+ *
  * Absent by design:
  *
- *  - `apollo`, `pdl`, `hunter` — §3.1 lists them and the `lead_source` enum
- *    carries them, but none has a free tier worth building against
- *    (`docs/FREE_TIER.md`). Their slot in the enum is a promise the schema
- *    keeps; a stub adapter that always reports "not configured" would be
- *    indistinguishable from a real one that is misconfigured, which is worse
- *    than being honestly missing.
+ *  - `pdl` — §3.1 lists it and the `lead_source` enum carries it, but nothing
+ *    here needs a third people-data provider. The slot in the enum is a promise
+ *    the schema keeps.
  *  - Anything that reads LinkedIn. §3.1 forbids it, and the `manual` adapter is
  *    the sanctioned path.
  *  - `places`. It searched OpenStreetMap for local businesses by category and
@@ -43,6 +57,8 @@ type AnySource = LeadSource<any>;
 const sources = {
   csv: csvSource,
   manual: manualSource,
+  apollo: apolloSource,
+  hunter: hunterSource,
 } as const satisfies Partial<Record<LeadSourceId, AnySource>>;
 
 export type InstalledSourceId = keyof typeof sources;
@@ -95,4 +111,29 @@ export function parseSearchParams<K extends InstalledSourceId>(
 ): SearchParams {
   const source: AnySource = sources[id];
   return source.paramsSchema.parse(input) as SearchParams;
+}
+
+/** A validated search, ready to run. */
+export interface PreparedSearch {
+  /** What the adapter actually agreed to, after defaults were applied. */
+  params: SearchParams;
+  run(ctx: SourceContext): AsyncIterable<RawLead>;
+}
+
+/**
+ * Validates parameters and binds them to their adapter.
+ *
+ * This exists so that a generic caller — the import runner, which is handed a
+ * source id at runtime — never has to hold a `LeadSource<SearchParams>`, which
+ * is not a type any concrete adapter satisfies (see the invariance note above).
+ * The parse and the call happen on the same `AnySource` value here, where the
+ * wildcard is already contained, rather than forcing a cast on every caller.
+ */
+export function prepareSearch<K extends InstalledSourceId>(
+  id: K,
+  input: unknown,
+): PreparedSearch {
+  const source: AnySource = sources[id];
+  const params = source.paramsSchema.parse(input) as SearchParams;
+  return { params, run: (ctx: SourceContext) => source.search(params, ctx) };
 }

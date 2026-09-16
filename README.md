@@ -115,6 +115,8 @@ load balancer does not pull the app for a transient hiccup.
 | `npm run db:seed`          | Seed one workspace, one user, three tags — and no leads   |
 | `npm run bench:analytics`  | Time the analytics rollup on 100k messages, then clean up |
 | `npm run loadtest`         | 5,000 leads and 500 sends/day; asserts every §3.3 safety rule |
+| `npm run leads:check`      | Prove the Apollo and Hunter keys work, and show what quota is left |
+| `npm run leads:source`     | Search Apollo or Hunter into the lead database. `--dry-run` first |
 | `npm run db:backup`        | `pg_dump -Fc` to `backups/`, with per-table row counts     |
 | `npm run db:restore`       | Restore into a **named** target and compare row counts     |
 

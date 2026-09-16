@@ -75,6 +75,23 @@ describe("parseServerEnv", () => {
     );
   });
 
+  it("verifies with DNS unless told otherwise, whatever keys are present", () => {
+    // Setting a Hunter key for lead sourcing must not silently change what
+    // every import costs — see `leads/verification/registry.ts`.
+    const env = parseServerEnv(baseEnv({ HUNTER_API_KEY: "hunter-key" }));
+    expect(env.EMAIL_VERIFIER).toBe("dns");
+  });
+
+  it("requires HUNTER_API_KEY when the verifier is hunter", () => {
+    expect(() => parseServerEnv(baseEnv({ EMAIL_VERIFIER: "hunter" }))).toThrow(
+      /HUNTER_API_KEY/,
+    );
+    expect(
+      parseServerEnv(baseEnv({ EMAIL_VERIFIER: "hunter", HUNTER_API_KEY: "k" }))
+        .EMAIL_VERIFIER,
+    ).toBe("hunter");
+  });
+
   it("requires a from address when resend is configured", () => {
     expect(() => parseServerEnv(baseEnv({ RESEND_API_KEY: "re_test" }))).toThrow(
       /TRANSACTIONAL_FROM/,
