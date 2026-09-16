@@ -39,6 +39,23 @@ function providers(): NextAuthConfig["providers"] {
     Google({
       clientId: env.AUTH_GOOGLE_ID,
       clientSecret: env.AUTH_GOOGLE_SECRET,
+      /**
+       * Google is the only provider configured here, and it verifies ownership
+       * of every address it returns — so an email arriving from Google is
+       * proof, not a claim. The "dangerous" in the name warns about providers
+       * that let a caller assert an arbitrary unverified address, which would
+       * let an attacker take over an account by registering that address
+       * elsewhere. With a single verified issuer there is no second path in.
+       *
+       * Without this, any user row that exists *before* its first sign-in is
+       * unreachable: the adapter matches it by email, Auth.js finds no linked
+       * account, and login fails with `OAuthAccountNotLinked`. That is exactly
+       * the row `npm run db:seed` writes from `SEED_OWNER_EMAIL`, whose stated
+       * purpose (`scripts/seed-dev.ts`) is to let the operator adopt the
+       * seeded workspace on first login rather than create a second one — and
+       * it is what an invited member would hit too.
+       */
+      allowDangerousEmailAccountLinking: true,
       authorization: {
         params: {
           scope: "openid email profile",
