@@ -9,6 +9,7 @@ function client(data: HunterVerification | (() => never)): HunterClient {
     domainSearch: vi.fn(async () => ({})),
     verify: vi.fn(async () => (typeof data === "function" ? data() : data)),
     account: vi.fn(async () => ({})),
+    discover: vi.fn(async () => []),
   };
 }
 

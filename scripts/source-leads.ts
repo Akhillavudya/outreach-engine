@@ -5,6 +5,8 @@
  *   npm run leads:source -- --source apollo --titles "Founder,CTO" --person-locations "India" --limit 25 --dry-run
  *   npm run leads:source -- --source apollo --titles "Founder" --employees "1,10;11,50" --reveal-emails --limit 25
  *   npm run leads:source -- --source hunter --domains acme.com,foo.io --seniority executive --limit 25
+ *   npm run leads:source -- --source hunter --discover "B2B services for small businesses" \
+ *       --headcount 1-10,11-50 --country IN --hiring --limit 25
  *   npm run leads:source:prod -- --source hunter --domains acme.com --limit 10
  *
  * ## Why a script and not a page
@@ -53,6 +55,7 @@ import { scopedDb } from "../src/server/db/scoped";
 import { users, workspaces } from "../src/server/db/schema";
 import { serverEnv } from "../src/env";
 import { runSourceImport } from "../src/server/leads/import/run-source";
+import { selectDiscoverable } from "../src/server/leads/sources/hunter";
 import { getSource, prepareSearch } from "../src/server/leads/sources/registry";
 import { createVerifier } from "../src/server/leads/verification/registry";
 
@@ -192,16 +195,120 @@ function apolloParams(limit: number): Record<string, unknown> {
   };
 }
 
-/** Builds Hunter's parameters from the flags. */
+/**
+ * Builds Hunter's parameters from the flags.
+ *
+ * Either `--domains` (companies already known) or the discovery flags
+ * (`--discover`, `--headcount`, `--country`, `--industry`, `--keywords`,
+ * `--hiring`), never both — the schema enforces it and says so.
+ */
 function hunterParams(limit: number): Record<string, unknown> {
+  const domains = listOption("domains");
+  const discovering =
+    option("discover") !== undefined ||
+    listOption("headcount") !== undefined ||
+    listOption("country") !== undefined ||
+    listOption("industry") !== undefined ||
+    listOption("keywords") !== undefined ||
+    listOption("company-type") !== undefined ||
+    listOption("exclude-type") !== undefined ||
+    flag("hiring");
+
   return {
-    domains: listOption("domains") ?? [],
+    ...(domains?.length ? { domains } : {}),
+    ...(discovering
+      ? {
+          discover: {
+            ...(option("discover") ? { query: option("discover") } : {}),
+            ...(listOption("headcount") ? { headcount: listOption("headcount") } : {}),
+            ...(listOption("country")
+              ? { countries: listOption("country")!.map((c) => c.toUpperCase()) }
+              : {}),
+            ...(listOption("industry") ? { industries: listOption("industry") } : {}),
+            ...(listOption("keywords") ? { keywords: listOption("keywords") } : {}),
+            ...(listOption("company-type")
+              ? { companyTypes: listOption("company-type") }
+              : {}),
+            ...(listOption("exclude-type")
+              ? { excludeCompanyTypes: listOption("exclude-type") }
+              : {}),
+            ...(flag("hiring") ? { hiring: true } : {}),
+            maxCompanies: numberOption("max-companies", 25),
+          },
+        }
+      : {}),
     seniority: listOption("seniority"),
     department: listOption("department"),
     includeGeneric: flag("include-generic"),
     minConfidence: option("min-confidence") ? Number(option("min-confidence")) : 0,
     limit,
   };
+}
+
+/**
+ * Prints the companies a discovery query matches, and stops.
+ *
+ * Separate from `--dry-run` on purpose: a dry run still calls `domain-search`
+ * and so still spends credits, whereas `discover` is free. This is the mode
+ * that answers "who would this even find" for nothing, which is what an
+ * operator wants before committing a month's allowance of fifty.
+ *
+ * `emails_count` is Hunter's own count of what it holds, and it is printed
+ * because it is the number that decides whether a company is worth a credit.
+ */
+async function listCompanies(params: Record<string, unknown>): Promise<void> {
+  const discover = params.discover as Record<string, unknown> | undefined;
+  if (!discover) {
+    throw new Error(
+      '--list-companies needs discovery flags, e.g. --discover "B2B services" --country IN',
+    );
+  }
+
+  const hunter = createHunterClient({ apiKey: serverEnv().HUNTER_API_KEY! });
+  const companies = await hunter.discover(discover);
+
+  console.log("");
+  console.log("Discovery is free — no credits were spent.");
+  console.log("");
+  if (companies.length === 0) {
+    console.log("No companies matched. Try loosening a filter.");
+    return;
+  }
+
+  // The same selection the real run makes, so the estimate below is the truth.
+  const willSearch = selectDiscoverable(companies, {
+    includeGeneric: Boolean(params.includeGeneric),
+    maxCompanies: Number(discover.maxCompanies ?? 25),
+  });
+  const chosen = new Set(willSearch.map((c) => c.domain));
+
+  console.log(`    ${"domain".padEnd(32)} ${"company".padEnd(28)} personal  generic`);
+  console.log("-".repeat(82));
+  /*
+   * Printed in Hunter's own order, which is also the order a run consumes.
+   * Re-sorting here would have made the ">" marks discontiguous for no reason
+   * and hidden the fact that Hunter itself ranks by how many addresses it
+   * holds — which is why the first page skews towards bodies with a large
+   * published web presence rather than small founder-led companies.
+   */
+  for (const c of companies) {
+    // A leading marker on the rows a real run would pay for.
+    const mark = chosen.has(c.domain) ? "  > " : "    ";
+    console.log(
+      `${mark}${(c.domain ?? "?").padEnd(32)} ${(c.organization ?? "").slice(0, 28).padEnd(28)} ` +
+        `${String(c.emails_count?.personal ?? 0).padStart(8)}  ${String(
+          c.emails_count?.generic ?? 0,
+        ).padStart(7)}`,
+    );
+  }
+
+  console.log("");
+  console.log(`${companies.length} companies matched.`);
+  console.log(
+    `A real run would search the ${willSearch.length} marked ">" — ` +
+      `${willSearch.length} search credit(s), one per company.`,
+  );
+  console.log("Raise or lower that with --max-companies.");
 }
 
 /**
@@ -264,8 +371,13 @@ async function main(): Promise<void> {
   const limit = numberOption("limit", 25);
   const params = sourceId === "apollo" ? apolloParams(limit) : hunterParams(limit);
 
-  if (sourceId === "hunter" && (params.domains as string[]).length === 0) {
-    throw new Error("--domains is required for Hunter: --domains acme.com,foo.io");
+  if (sourceId === "hunter" && !params.domains && !params.discover) {
+    throw new Error(
+      "Hunter needs either companies or a description of them." +
+        "\n" +
+        "  --domains acme.com,foo.io\n" +
+        '  --discover "B2B services" --headcount 1-10,11-50 --country IN --hiring',
+    );
   }
 
   // --- Which workspace ------------------------------------------------------
@@ -292,6 +404,11 @@ async function main(): Promise<void> {
     .from(users)
     .where(eq(users.workspaceId, workspace.id))
     .limit(1);
+
+  if (flag("list-companies")) {
+    await listCompanies(params);
+    return;
+  }
 
   if (flag("dry-run")) {
     await dryRun(sourceId, params, workspace.id);

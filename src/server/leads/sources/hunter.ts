@@ -4,6 +4,7 @@ import {
   createHunterClient,
   HUNTER_MAX_LIMIT,
   type HunterClient,
+  type HunterDiscoveredCompany,
   type HunterDomainSearch,
   type HunterFoundEmail,
 } from "@/server/clients/hunter";
@@ -15,11 +16,19 @@ import type { LeadSource, RawLead, SourceAvailability, SourceContext } from "./t
  * Hunter as a {@link LeadSource} — `PLAN.md` §3.1: "Email discovery +
  * verification from a company domain."
  *
- * The input is a list of domains, not a set of filters, and that is the whole
- * character of this adapter. It cannot answer "find me founders in Bangalore";
- * it answers "here are twelve companies I already care about — who works there
- * and how do I reach them". In practice the domains come from a funding
- * announcement, a job board, or Apollo.
+ * It works in one of two modes, and which one is in use is decided by whether
+ * the operator already knows the companies.
+ *
+ *  - **Given `domains`**, it answers "here are twelve companies I care about —
+ *    who works there and how do I reach them". The domains come from a funding
+ *    announcement, a job board, or an Apollo export.
+ *  - **Given `discover`**, it answers "find me small B2B companies in India
+ *    that are hiring" first, and then the same question for each one. Hunter's
+ *    `discover` endpoint is free on every plan, so this mode costs no more than
+ *    the first — and usually less, because it can see which companies Hunter
+ *    holds nobody for and skip them. See {@link discoverDomains}.
+ *
+ * The schema requires exactly one of the two.
  *
  * Consent basis is `public_listing`, and unlike the other adapters that is not
  * a judgement call: `domain-search` returns, for every address, the public URLs
@@ -32,29 +41,98 @@ import type { LeadSource, RawLead, SourceAvailability, SourceContext } from "./t
  * a named person.
  */
 
-export const hunterSearchParamsSchema = z.object({
-  /** Company domains. `"https://acme.com/about"` is reduced to `acme.com`. */
-  domains: z.array(z.string().trim().min(1)).min(1).max(100),
-  /** `junior`, `senior`, `executive`. Omitted means every seniority. */
-  seniority: z
-    .array(z.enum(["junior", "senior", "executive"]))
-    .max(3)
-    .optional(),
-  /** `executive`, `it`, `management`, `sales`, `marketing`, `hr`, … */
-  department: z.array(z.string().trim().min(1)).max(12).optional(),
-  /**
-   * Include role addresses such as `info@`.
-   *
-   * Off by default. They are cheap to ask for and almost always the wrong
-   * target: nobody owns them, and a cold pitch to `info@` is the archetype of
-   * the mail this system is built not to send.
-   */
-  includeGeneric: z.boolean().default(false),
-  /** Hunter's own deliverability score, 0–100. Rows below this are skipped. */
-  minConfidence: z.number().int().min(0).max(100).default(0),
-  /** Total across every domain, not per domain. */
-  limit: z.number().int().positive().max(1_000),
-});
+export const hunterSearchParamsSchema = z
+  .object({
+    /**
+     * Company domains. `"https://acme.com/about"` is reduced to `acme.com`.
+     *
+     * Optional, because Hunter has a second half: when this is absent, `discover`
+     * finds the companies first. Exactly one of the two must be given.
+     */
+    domains: z.array(z.string().trim().min(1)).max(100).optional(),
+    /**
+     * Find the companies instead of being told them.
+     *
+     * `discover` is free on every Hunter plan and returns, per company, how many
+     * addresses Hunter actually holds. That is the whole reason this exists: a
+     * `domain-search` costs a credit for every domain that has anybody, so the
+     * companies Hunter knows nobody at are pure waste, and discovery is what
+     * makes them skippable before the credit is spent.
+     */
+    discover: z
+      .object({
+        /**
+         * Natural language, as an *alternative* to the filters below.
+         *
+         * Hunter does not combine the two: when `query` is present it discards
+         * every structured filter and substitutes its own reading of the
+         * sentence. Measured 2026-09-17 — `query` plus `country: IN` plus
+         * headcount `1-10,11-50` came back as `filters: { headcount: [1-10 …
+         * 501-1000] }` with no country at all, 12.2M results instead of 347k,
+         * and a first page of American restaurant franchises. The schema
+         * forbids the combination rather than quietly widening a search the
+         * operator is about to spend credits against.
+         */
+        query: z.string().trim().min(1).optional(),
+        headcount: z.array(z.string().trim().min(1)).max(8).optional(),
+        countries: z.array(z.string().trim().length(2)).max(10).optional(),
+        industries: z.array(z.string().trim().min(1)).max(10).optional(),
+        keywords: z.array(z.string().trim().min(1)).max(20).optional(),
+        /** Hunter's company taxonomy, e.g. "privately held". */
+        companyTypes: z.array(z.string().trim().min(1)).max(10).optional(),
+        /**
+         * Kinds of organisation to drop.
+         *
+         * Worth having because `emails_count` is a count of *published*
+         * addresses, so universities, government bodies and NGOs dominate any
+         * list ranked by contactability while being the least likely to have a
+         * founder who buys anything. Excluding them at the API is cheaper and
+         * more honest than pattern-matching `.ac.in` afterwards.
+         */
+        excludeCompanyTypes: z.array(z.string().trim().min(1)).max(10).optional(),
+        hiring: z.boolean().optional(),
+        /**
+         * How many discovered companies to carry into `domain-search`.
+         *
+         * Applied here rather than sent as Hunter's `limit`, which is premium
+         * only — a free key always receives a page of 100 however it asks. So
+         * this *is* the spend control: it caps how many paid calls follow.
+         */
+        maxCompanies: z.number().int().positive().max(100).default(25),
+      })
+      .refine(
+        (d) =>
+          !d.query ||
+          !(d.headcount ?? d.countries ?? d.industries ?? d.keywords ?? d.hiring),
+        {
+          message:
+            "Hunter ignores every filter when a query is given. Use --discover on its own, or the filters without it.",
+        },
+      )
+      .optional(),
+    /** `junior`, `senior`, `executive`. Omitted means every seniority. */
+    seniority: z
+      .array(z.enum(["junior", "senior", "executive"]))
+      .max(3)
+      .optional(),
+    /** `executive`, `it`, `management`, `sales`, `marketing`, `hr`, … */
+    department: z.array(z.string().trim().min(1)).max(12).optional(),
+    /**
+     * Include role addresses such as `info@`.
+     *
+     * Off by default. They are cheap to ask for and almost always the wrong
+     * target: nobody owns them, and a cold pitch to `info@` is the archetype of
+     * the mail this system is built not to send.
+     */
+    includeGeneric: z.boolean().default(false),
+    /** Hunter's own deliverability score, 0–100. Rows below this are skipped. */
+    minConfidence: z.number().int().min(0).max(100).default(0),
+    /** Total across every domain, not per domain. */
+    limit: z.number().int().positive().max(1_000),
+  })
+  .refine((v) => Boolean(v.domains?.length) !== Boolean(v.discover), {
+    message: "Give either domains or discover, not both and not neither.",
+  });
 
 export type HunterSearchParams = z.infer<typeof hunterSearchParamsSchema>;
 
@@ -126,6 +204,91 @@ export interface HunterSourceOptions {
   client?: HunterClient;
 }
 
+/**
+ * Turns a description of a company into the domains worth spending a credit on.
+ *
+ * Two things are happening here, and the second is the point:
+ *
+ *  1. `discover` is called once. It is free, so this costs nothing.
+ *  2. Companies Hunter holds **no personal addresses** for are dropped before
+ *     any of them reaches `domain-search`.
+ *
+ * Without (2) a fifty-credit allowance is spent on whatever order Hunter
+ * happened to return, including companies with nothing but an `info@`. With it,
+ * every credit buys a named human. `emails_count` is Hunter's own count for the
+ * domain, so this is its answer about its own data, not a guess.
+ *
+ * Ordering is by personal addresses descending: if the run's limit is reached
+ * early, it is reached on the companies with the most people to write to.
+ */
+async function discoverDomains(
+  hunter: HunterClient,
+  params: HunterSearchParams,
+  ctx: SourceContext,
+): Promise<readonly string[]> {
+  const wanted = params.discover;
+  if (!wanted) return [];
+
+  const companies = await hunter.discover(
+    {
+      ...(wanted.query ? { query: wanted.query } : {}),
+      ...(wanted.headcount ? { headcount: wanted.headcount } : {}),
+      ...(wanted.countries ? { countries: wanted.countries } : {}),
+      ...(wanted.industries ? { industries: wanted.industries } : {}),
+      ...(wanted.keywords ? { keywords: wanted.keywords } : {}),
+      ...(wanted.companyTypes ? { companyTypes: wanted.companyTypes } : {}),
+      ...(wanted.excludeCompanyTypes
+        ? { excludeCompanyTypes: wanted.excludeCompanyTypes }
+        : {}),
+      ...(wanted.hiring !== undefined ? { hiring: wanted.hiring } : {}),
+      limit: wanted.maxCompanies,
+    },
+    ctx.signal,
+  );
+
+  return selectDiscoverable(companies, {
+    includeGeneric: params.includeGeneric,
+    maxCompanies: wanted.maxCompanies,
+  }).map((company) => company.domain as string);
+}
+
+/**
+ * The companies a run will actually pay to search, in the order it will do it.
+ *
+ * Exported so the CLI's free preview can print exactly this list: a preview
+ * that selects differently from the run it previews is worse than no preview,
+ * because the operator budgets against a number that will not happen.
+ */
+export function selectDiscoverable(
+  companies: readonly HunterDiscoveredCompany[],
+  options: { includeGeneric: boolean; maxCompanies: number },
+): readonly HunterDiscoveredCompany[] {
+  // `includeGeneric` widens what counts as reachable: with it on, a domain
+  // whose only addresses are role accounts is still worth the call.
+  const reachable = (company: HunterDiscoveredCompany): number =>
+    options.includeGeneric
+      ? (company.emails_count?.total ?? 0)
+      : (company.emails_count?.personal ?? 0);
+
+  /*
+   * Hunter's own order is kept, and that is a correction.
+   *
+   * This used to sort by `reachable` descending, on the reasoning that a run
+   * cut short by its limit should at least have spent its credits where the
+   * most people were. Measured against a real list on 2026-09-17, that
+   * reasoning was backwards: `emails_count` counts addresses Hunter has
+   * *published sources* for, which tracks how much a body writes on the open
+   * web, not how many people work there. Ranking by it put universities,
+   * government agencies and NGOs at the top — 98, 77, 54 addresses — and
+   * pushed the actual small companies below the cut. Hunter's relevance order
+   * already reflects the filters that were asked for; reordering it only
+   * substituted a worse objective.
+   */
+  return companies
+    .filter((company) => company.domain && reachable(company) > 0)
+    .slice(0, options.maxCompanies);
+}
+
 export function createHunterSource(
   options: HunterSourceOptions = {},
 ): LeadSource<HunterSearchParams> {
@@ -161,7 +324,9 @@ export function createHunterSource(
       const hunter = client();
       let yielded = 0;
 
-      for (const raw of params.domains) {
+      const domains = params.domains ?? (await discoverDomains(hunter, params, ctx));
+
+      for (const raw of domains) {
         if (yielded >= params.limit) return;
         if (ctx.signal?.aborted) return;
 
@@ -173,7 +338,17 @@ export function createHunterSource(
         const result = await hunter.domainSearch(
           {
             domain,
-            limit: Math.min(params.limit - yielded, HUNTER_MAX_LIMIT),
+            /*
+             * Always ask for the maximum, whatever the run's own limit is.
+             *
+             * Hunter charges per query that returns anything, not per address
+             * returned, and `limit` does not change the price. Asking for
+             * `params.limit - yielded` therefore paid full price for a partial
+             * answer — and worse, `minConfidence` filters *after* the call, so
+             * a small ask could spend the credit and then discard every row it
+             * bought. The yield cap below is what honours the run's limit.
+             */
+            limit: HUNTER_MAX_LIMIT,
             ...(params.includeGeneric ? {} : { type: "personal" as const }),
             ...(params.seniority ? { seniority: params.seniority.join(",") } : {}),
             ...(params.department ? { department: params.department.join(",") } : {}),

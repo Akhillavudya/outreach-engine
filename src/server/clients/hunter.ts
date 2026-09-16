@@ -19,6 +19,12 @@ import { createHttpClient, HttpError, type HttpClient } from "./http";
  *   `email-verifier` one address, checked from Hunter's own infrastructure.
  *                    Costs a verification credit, and backs the Hunter
  *                    `EmailVerifier` in `verification/hunter.ts`.
+ *   `discover`       companies matching a description — headcount, country,
+ *                    industry, keywords, hiring. **Free on every plan**, and
+ *                    the half that answers "which companies at all". Returns
+ *                    each company's `emails_count`, so a caller can skip the
+ *                    domains Hunter holds nobody for and spend a credit only
+ *                    where there is someone to find.
  *   `account`        quota and plan. Free, and the only way to see what a run
  *                    is about to spend before it spends it.
  *
@@ -87,6 +93,29 @@ const domainSearchSchema = z.object({
     .nullish(),
 });
 
+const discoveredCompanySchema = z.object({
+  domain: z.string().nullish(),
+  organization: z.string().nullish(),
+  emails_count: z
+    .object({
+      personal: z.number().nullish(),
+      generic: z.number().nullish(),
+      total: z.number().nullish(),
+    })
+    .nullish(),
+});
+
+const discoverSchema = z.object({
+  data: z.array(discoveredCompanySchema).default([]),
+  meta: z
+    .object({
+      results: z.number().nullish(),
+      limit: z.number().nullish(),
+      offset: z.number().nullish(),
+    })
+    .nullish(),
+});
+
 const verifierSchema = z.object({
   data: z.object({
     /** `valid`, `invalid`, `accept_all`, `webmail`, `disposable`, `unknown`. */
@@ -138,6 +167,7 @@ export type HunterFoundEmail = z.infer<typeof foundEmailSchema>;
 export type HunterDomainSearch = z.infer<typeof domainSearchSchema>["data"];
 export type HunterVerification = z.infer<typeof verifierSchema>["data"];
 export type HunterAccount = z.infer<typeof accountSchema>["data"];
+export type HunterDiscoveredCompany = z.infer<typeof discoveredCompanySchema>;
 
 /** Hunter's per-call ceiling on `domain-search`. */
 export const HUNTER_MAX_LIMIT = 100;
@@ -154,6 +184,33 @@ export interface HunterDomainSearchRequest {
   department?: string;
 }
 
+export interface HunterDiscoverRequest {
+  /** Natural language, e.g. "B2B SaaS companies building tools for SMBs". */
+  query?: string;
+  /** Hunter's own brackets: "1-10", "11-50", "51-200", … */
+  headcount?: readonly string[];
+  /** ISO 3166-1 alpha-2, e.g. "IN". */
+  countries?: readonly string[];
+  industries?: readonly string[];
+  keywords?: readonly string[];
+  /**
+   * Hunter's own taxonomy: "privately held", "public company", "educational",
+   * "educational institution", "government agency", "non profit",
+   * "partnership", "self employed", "self owned", "sole proprietorship".
+   */
+  companyTypes?: readonly string[];
+  excludeCompanyTypes?: readonly string[];
+  /** Companies with open roles. Directly relevant when the ask is for work. */
+  hiring?: boolean;
+  /**
+   * Premium-only on Hunter's side, so the free plan silently gets the default
+   * page of 100. Sent when given rather than withheld, because a plan upgrade
+   * should start working without a code change.
+   */
+  limit?: number;
+  offset?: number;
+}
+
 export interface HunterClientOptions {
   apiKey: string;
   http?: HttpClient;
@@ -166,6 +223,11 @@ export interface HunterClient {
   ): Promise<HunterDomainSearch>;
   verify(email: string, signal?: AbortSignal): Promise<HunterVerification>;
   account(signal?: AbortSignal): Promise<HunterAccount>;
+  /** Free on every plan — see the note on `discover` above. */
+  discover(
+    request: HunterDiscoverRequest,
+    signal?: AbortSignal,
+  ): Promise<readonly HunterDiscoveredCompany[]>;
 }
 
 /** Turns Hunter's failures into a sentence an operator can act on. */
@@ -237,6 +299,52 @@ export function createHunterClient(options: HunterClientOptions): HunterClient {
         timeoutMs: 45_000,
         ...(signal ? { signal } : {}),
         query: { api_key: options.apiKey, email },
+      });
+      return payload.data;
+    },
+
+    async discover(request, signal): Promise<readonly HunterDiscoveredCompany[]> {
+      /*
+       * The one POST here, and the one call that takes a JSON body rather than
+       * query parameters. Every filter is omitted when absent: Hunter treats an
+       * empty `include` array as "match nothing", so sending `{include: []}`
+       * for a filter the operator did not set returns zero companies instead
+       * of ignoring the filter.
+       */
+      const body: Record<string, unknown> = {};
+      if (request.query) body.query = request.query;
+      if (request.headcount?.length) body.headcount = [...request.headcount];
+      if (request.countries?.length) {
+        body.headquarters_location = {
+          include: request.countries.map((country) => ({ country })),
+        };
+      }
+      if (request.industries?.length) {
+        body.industry = { include: [...request.industries] };
+      }
+      if (request.keywords?.length) {
+        body.keywords = { include: [...request.keywords], match: "any" };
+      }
+      if (request.companyTypes?.length || request.excludeCompanyTypes?.length) {
+        body.company_type = {
+          ...(request.companyTypes?.length ? { include: [...request.companyTypes] } : {}),
+          ...(request.excludeCompanyTypes?.length
+            ? { exclude: [...request.excludeCompanyTypes] }
+            : {}),
+        };
+      }
+      if (request.hiring !== undefined) body.job_openings = { hiring: request.hiring };
+      if (request.limit !== undefined) body.limit = request.limit;
+      if (request.offset !== undefined) body.offset = request.offset;
+
+      const payload = await http.request({
+        path: "discover",
+        method: "POST",
+        schema: discoverSchema,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        ...(signal ? { signal } : {}),
+        query: { api_key: options.apiKey },
       });
       return payload.data;
     },
