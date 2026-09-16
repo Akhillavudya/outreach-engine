@@ -27,7 +27,36 @@ import { QUEUES } from "./queues";
 
 export type BossRole = "worker" | "producer";
 
-function options(role: BossRole): ConstructorOptions {
+/**
+ * TCP keepalive for the job pool.
+ *
+ * `DatabaseOptions` declares only the subset of `pg` options pg-boss reads
+ * itself, but `Db.open` does `new pg.Pool(this.config)` — every other
+ * node-postgres pool option is forwarded verbatim. So these are honoured at
+ * runtime and merely absent from the published types; the intersection below is
+ * what lets TypeScript see that.
+ *
+ * pg-boss already sets `keepAlive` on its dedicated LISTEN/NOTIFY client, and
+ * only there. The pool that actually polls for jobs gets nothing, which is the
+ * hole this fills.
+ *
+ * Observed on 2026-09-16 against Neon: the pooler dropped every connection
+ * while the worker was idle, and because `pg` applies no query timeout by
+ * default, all five pollers blocked on sockets that were already dead. Nothing
+ * drained for eleven minutes — 12:17:27 to 12:28:08 — and the only reason it
+ * ever recovered is that the kernel eventually gave up and pg-boss reconnected.
+ * Note that `idleTimeoutMillis` does not help here: those connections were not
+ * idle from `pg`'s point of view, they were mid-query.
+ *
+ * Probes start after ten seconds of quiet, so a dead socket now surfaces in
+ * well under a minute instead of eleven.
+ */
+type PoolKeepAlive = {
+  keepAlive: boolean;
+  keepAliveInitialDelayMillis: number;
+};
+
+function options(role: BossRole): ConstructorOptions & PoolKeepAlive {
   const env = serverEnv();
 
   return {
@@ -40,6 +69,8 @@ function options(role: BossRole): ConstructorOptions {
     migrate: role === "worker",
     createSchema: role === "worker",
     application_name: `outreach-${role}`,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
   };
 }
 
