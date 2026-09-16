@@ -31,4 +31,18 @@
 // order, so a static import of the worker below would run before this one.
 import "./load-env";
 
+// Node 22 defaults to `verbatim` DNS ordering, which hands back whatever the
+// resolver returned first. Neon's pooler answers AAAA first, so on a network
+// with no working IPv6 every connection attempt resolves to an address that
+// cannot be reached: `getaddrinfo ENOTFOUND` and connect timeouts against a
+// database that is perfectly healthy. It reads exactly like an outage.
+//
+// The npm scripts pass `--dns-result-order=ipv4first`, but `fly.toml` starts
+// this file directly and never goes through them, so the flag alone would
+// protect the laptop and not production. Setting it here covers every way the
+// worker can be started.
+import { setDefaultResultOrder } from "node:dns";
+
+setDefaultResultOrder("ipv4first");
+
 await import("../src/worker/index");
