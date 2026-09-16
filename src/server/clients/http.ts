@@ -193,9 +193,36 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
     return url.toString();
   }
 
+  /**
+   * The URL as it is safe to print.
+   *
+   * Every error here carries its URL so an operator can see what was called,
+   * and a provider that authenticates with a query parameter — Hunter does,
+   * `clients/hunter.ts` explains why — puts the key in that URL. A failed
+   * request would then write the live credential into the terminal, the
+   * `imports.errors` column and any log drain, all of which outlive the
+   * request and none of which are the right place for a secret. The key is
+   * replaced rather than dropped so the URL still shows that it was sent.
+   */
+  function safeUrl(raw: string): string {
+    try {
+      const url = new URL(raw);
+      for (const key of [...url.searchParams.keys()]) {
+        if (/^(api_?key|key|token|access_token|secret|password)$/i.test(key)) {
+          url.searchParams.set(key, "REDACTED");
+        }
+      }
+      return url.toString();
+    } catch {
+      return raw;
+    }
+  }
+
   return {
     async request<T>(request: RequestOptions<T>): Promise<T> {
-      const url = buildUrl(request.path, request.query);
+      const requestUrl = buildUrl(request.path, request.query);
+      // Everything below reports `url`; only `doFetch` gets the real one.
+      const url = safeUrl(requestUrl);
       const deadline = request.timeoutMs ?? timeoutMs;
       let lastError: HttpError | undefined;
 
@@ -215,7 +242,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
         request.signal?.addEventListener("abort", forward, { once: true });
 
         try {
-          const response = await doFetch(url, {
+          const response = await doFetch(requestUrl, {
             method: request.method ?? "GET",
             headers: { ...options.headers, ...request.headers },
             body: request.body,

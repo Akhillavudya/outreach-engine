@@ -169,8 +169,24 @@ export type HunterVerification = z.infer<typeof verifierSchema>["data"];
 export type HunterAccount = z.infer<typeof accountSchema>["data"];
 export type HunterDiscoveredCompany = z.infer<typeof discoveredCompanySchema>;
 
-/** Hunter's per-call ceiling on `domain-search`. */
+/** Hunter's documented per-call ceiling on `domain-search`, for paid plans. */
 export const HUNTER_MAX_LIMIT = 100;
+
+/**
+ * What to ask for when the plan's real ceiling is unknown.
+ *
+ * Hunter's documented maximum is 100, but the true limit is per plan and the
+ * free one is 10 — asking for more is a 400, not a clamp. Measured against the
+ * live API on 2026-09-17, that rejection is **billed**: a run of twelve domains
+ * that asked for 100, was refused, and retried at 10 consumed 24 search
+ * credits rather than 12, on an allowance of 50 a month.
+ *
+ * So the default is the value every plan accepts. A paid key can raise it with
+ * `maxPerCall` and lose nothing, because credits are charged per query that
+ * returns a result, not per address — the only cost of asking for 10 is
+ * getting 10.
+ */
+export const HUNTER_SAFE_LIMIT = 10;
 
 export interface HunterDomainSearchRequest {
   domain: string;
@@ -214,6 +230,11 @@ export interface HunterDiscoverRequest {
 export interface HunterClientOptions {
   apiKey: string;
   http?: HttpClient;
+  /**
+   * Largest `limit` to send on `domain-search`. Defaults to
+   * {@link HUNTER_SAFE_LIMIT}; raise it on a paid plan.
+   */
+  maxPerCall?: number;
 }
 
 export interface HunterClient {
@@ -272,23 +293,76 @@ export function createHunterClient(options: HunterClientOptions): HunterClient {
    * supported form for every v2 endpoint, and a header that works on some
    * endpoints while silently 401ing on others is not worth the neatness.
    */
+  /**
+   * The largest `limit` this key's plan accepts, learned from a rejection.
+   * `null` until Hunter has told us, which it only does by refusing once.
+   */
+  let planLimit: number | null = Math.min(
+    options.maxPerCall ?? HUNTER_SAFE_LIMIT,
+    HUNTER_MAX_LIMIT,
+  );
+
+  /** Reads "limited to N email addresses" out of a `pagination_error`. */
+  function planLimitFrom(error: unknown): number | null {
+    if (!(error instanceof HttpError) || error.context.status !== 400) return null;
+    const body = error.context.body ?? "";
+    if (!body.includes("pagination_error")) return null;
+    const match = /limited to (\d+) email/.exec(body);
+    if (!match?.[1]) return null;
+    const parsed = Number(match[1]);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+
   return {
     async domainSearch(request, signal): Promise<HunterDomainSearch> {
-      const payload = await http.request({
-        path: "domain-search",
-        schema: domainSearchSchema,
-        ...(signal ? { signal } : {}),
-        query: {
-          api_key: options.apiKey,
-          domain: request.domain,
-          limit: Math.min(request.limit ?? 10, HUNTER_MAX_LIMIT),
-          offset: request.offset,
-          type: request.type,
-          seniority: request.seniority,
-          department: request.department,
-        },
-      });
-      return payload.data;
+      const call = async (limit: number): Promise<HunterDomainSearch> => {
+        const payload = await http.request({
+          path: "domain-search",
+          schema: domainSearchSchema,
+          ...(signal ? { signal } : {}),
+          query: {
+            api_key: options.apiKey,
+            domain: request.domain,
+            limit,
+            offset: request.offset,
+            type: request.type,
+            seniority: request.seniority,
+            department: request.department,
+          },
+        });
+        return payload.data;
+      };
+
+      const asked = Math.min(
+        request.limit ?? HUNTER_SAFE_LIMIT,
+        planLimit ?? HUNTER_MAX_LIMIT,
+      );
+
+      try {
+        return await call(asked);
+      } catch (error) {
+        /*
+         * `limit` has a documented maximum of 100, but the real ceiling is per
+         * plan and the free one is 10 — asking for more is a 400, not a
+         * clamp. Hunter says exactly what it will allow:
+         *
+         *   {"errors":[{"id":"pagination_error","code":400,"details":
+         *    "The search results are limited to 10 email addresses on your
+         *     current plan."}]}
+         *
+         * so the ceiling is read from that sentence and remembered, rather
+         * than hard-coded to whichever plan the author happened to have.
+         *
+         * This is a safety net, not the normal path: the rejected call is
+         * itself billed, so {@link HUNTER_SAFE_LIMIT} exists to make sure it
+         * never happens twice on the same key. Reaching here means someone
+         * raised `maxPerCall` above what their plan allows.
+         */
+        const ceiling = planLimitFrom(error);
+        if (ceiling === null || ceiling >= asked) throw error;
+        planLimit = ceiling;
+        return await call(ceiling);
+      }
     },
 
     async verify(email, signal): Promise<HunterVerification> {
