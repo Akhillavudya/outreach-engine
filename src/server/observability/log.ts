@@ -79,7 +79,50 @@ export function errorFields(cause: unknown): Record<string, unknown> {
       },
     };
   }
+  // Not an `Error`. `String(value)` renders every plain object as the useless
+  // "[object Object]", which is exactly what happened on 2026-09-16: pg-boss
+  // emits plain objects on its `error` event, a pool disruption produced dozens
+  // of lines, and not one of them said what had failed.
+  if (typeof cause === "object" && cause !== null) {
+    const record = cause as Record<string, unknown>;
+    const message =
+      typeof record.message === "string" && record.message !== ""
+        ? record.message
+        : describe(cause);
+
+    return {
+      err: {
+        ...(typeof record.name === "string" ? { name: record.name } : {}),
+        message,
+        ...(typeof record.code === "string" ? { code: record.code } : {}),
+      },
+    };
+  }
+
   return { err: { message: String(cause) } };
+}
+
+/**
+ * Last resort for an object carrying no `message`: keep its shape rather than
+ * discard it. Driver errors reference sockets and pools, so the replacer drops
+ * anything already seen — a log line that throws while stringifying is a log
+ * line nobody gets.
+ */
+function describe(value: object): string {
+  try {
+    const seen = new WeakSet<object>();
+    return (
+      JSON.stringify(value, (_key, inner: unknown) => {
+        if (typeof inner === "object" && inner !== null) {
+          if (seen.has(inner)) return "[circular]";
+          seen.add(inner);
+        }
+        return inner;
+      }) ?? String(value)
+    );
+  } catch {
+    return String(value);
+  }
 }
 
 export interface Logger {
