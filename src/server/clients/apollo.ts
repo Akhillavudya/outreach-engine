@@ -181,9 +181,9 @@ export function describeApolloError(error: unknown): string {
   const body = error.context.body ? ` Apollo said: ${error.context.body}` : "";
   switch (error.context.status) {
     case 401:
-      return `Apollo rejected the API key. Check APOLLO_API_KEY is the master key from Settings → Integrations → API, not a key from a different Apollo account.${body}`;
+      return `Apollo rejected the API key. Check APOLLO_API_KEY against Settings → Integrations → API, and that the key is from this Apollo account.${body}`;
     case 403:
-      return `Apollo accepted the key but refused the request — the people-search endpoint is not on this plan, or the key has no API access enabled.${body}`;
+      return `Apollo accepted the key but refused the request. Most likely the key's scopes: it needs \`mixed_people/api_search\`, plus \`people/match\` for --reveal-emails. Otherwise the endpoint is not on this plan.${body}`;
     case 422:
       return `Apollo rejected the search parameters.${body}`;
     case 429:
