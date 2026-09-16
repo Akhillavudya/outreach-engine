@@ -63,7 +63,10 @@ export function createOllamaProvider(options: {
           system: request.system,
           prompt: request.user,
           stream: false,
-          format: "json",
+          // Constrained decoding, and the same caveat as Gemini's
+          // `responseMimeType`: it makes a prose answer come back as a quoted
+          // JSON string. Only sent when the caller is actually parsing one.
+          ...((request.responseFormat ?? "json") === "json" ? { format: "json" } : {}),
           options: {
             temperature: request.temperature ?? DEFAULT_TEMPERATURE,
             num_predict: request.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,

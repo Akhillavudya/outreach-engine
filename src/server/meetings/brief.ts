@@ -41,6 +41,14 @@ export const BRIEF_PROMPT = "meeting.brief";
 /** How many timeline entries the model sees. */
 const TIMELINE_LIMIT = 40;
 
+/**
+ * Generous for prose that runs to a few hundred words, because the cost of
+ * being wrong is asymmetric: unused ceiling is free, while a ceiling one token
+ * short throws `truncated` and burns the whole generation. The briefs measured
+ * on 2026-09-16 landed around 600 characters.
+ */
+const BRIEF_MAX_OUTPUT_TOKENS = 4_096;
+
 export class BriefError extends Error {
   constructor(
     message: string,
@@ -141,6 +149,17 @@ export async function generateMeetingBrief(
   const completion = await provider.complete({
     system: prompt.systemPrompt,
     user: userMessage,
+    // A brief is prose. Left as the default `"json"`, the provider returns a
+    // JSON string literal and the brief is stored with its newlines and dashes
+    // escaped — readable to a parser, not to the operator it is written for.
+    responseFormat: "text",
+    // Thinking off, not merely bounded. The timeline this prompt summarises is
+    // already assembled; there is no reasoning step to buy, and on 2026-09-16
+    // thinking was what kept consuming the ceiling and failing the job with
+    // `MAX_TOKENS` on roughly a 7% margin. `BRIEF_MAX_OUTPUT_TOKENS` then gives
+    // the answer room that no longer has to be shared.
+    thinkingBudgetTokens: 0,
+    maxOutputTokens: BRIEF_MAX_OUTPUT_TOKENS,
     ...(options.signal ? { signal: options.signal } : {}),
   });
 

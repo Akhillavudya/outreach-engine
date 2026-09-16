@@ -89,8 +89,17 @@ export function createGeminiProvider(options: {
             maxOutputTokens: request.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
             // Asking for JSON at the API level rather than only in the prompt
             // removes the most common repair-retry cause: a model that wrapped
-            // its object in ```json fences.
-            responseMimeType: "application/json",
+            // its object in ```json fences. Omitted for `"text"`, where it
+            // would instead be the cause of a defect — see `LlmRequest`.
+            ...((request.responseFormat ?? "json") === "json"
+              ? { responseMimeType: "application/json" }
+              : {}),
+            // Sent only when the caller asked, so a request that says nothing
+            // about thinking keeps Google's default rather than inheriting an
+            // opinion from this layer.
+            ...(request.thinkingBudgetTokens === undefined
+              ? {}
+              : { thinkingConfig: { thinkingBudget: request.thinkingBudgetTokens } }),
           },
         }),
         schema: responseSchema,

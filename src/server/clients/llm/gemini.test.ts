@@ -25,6 +25,44 @@ function provider(payload: unknown) {
 
 const request = { system: "be helpful", user: "hello" };
 
+const OK_PAYLOAD = {
+  candidates: [{ content: { parts: [{ text: "hi" }] } }],
+  usageMetadata: {},
+};
+
+/**
+ * The tests above assert on what comes back. These assert on what goes out,
+ * which needs the request body kept rather than discarded.
+ */
+function captureGenerationConfig(): {
+  http: HttpClient;
+  read: () => Record<string, unknown>;
+} {
+  let sent: Record<string, unknown> | undefined;
+
+  return {
+    http: {
+      request: async ({ body, schema }) => {
+        sent = (JSON.parse(String(body)) as { generationConfig: Record<string, unknown> })
+          .generationConfig;
+        return schema.parse(OK_PAYLOAD);
+      },
+    },
+    read: () => sent ?? {},
+  };
+}
+
+async function generationConfigFor(
+  extra: Partial<Parameters<ReturnType<typeof createGeminiProvider>["complete"]>[0]>,
+): Promise<Record<string, unknown>> {
+  const { http, read } = captureGenerationConfig();
+  await createGeminiProvider({ apiKey: "test-key", model: "gemini-2.5-flash", http }).complete({
+    ...request,
+    ...extra,
+  });
+  return read();
+}
+
 describe("createGeminiProvider", () => {
   it("returns the text and the provider's own token counts", async () => {
     const result = await provider({
@@ -88,5 +126,42 @@ describe("createGeminiProvider", () => {
 
     expect(result.inputTokens).toBe(0);
     expect(result.outputTokens).toBe(0);
+  });
+
+  describe("generationConfig", () => {
+    it("asks for JSON when the caller says nothing, so the parsing callers are unchanged", async () => {
+      const config = await generationConfigFor({});
+
+      expect(config.responseMimeType).toBe("application/json");
+    });
+
+    it("does not ask for JSON when the answer is prose", async () => {
+      // The whole point of `"text"`: with the mime type set, a prose answer
+      // comes back as a quoted JSON string and is stored with its newlines
+      // escaped, which is how every meeting brief before 2026-09-16 was saved.
+      const config = await generationConfigFor({ responseFormat: "text" });
+
+      expect(config).not.toHaveProperty("responseMimeType");
+    });
+
+    it("omits thinkingConfig entirely when no budget is given", async () => {
+      // Absent, not zero — an unspecified budget keeps Google's default rather
+      // than this layer silently turning thinking off for every caller.
+      const config = await generationConfigFor({});
+
+      expect(config).not.toHaveProperty("thinkingConfig");
+    });
+
+    it("sends a zero thinking budget rather than treating it as absent", async () => {
+      const config = await generationConfigFor({ thinkingBudgetTokens: 0 });
+
+      expect(config.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    });
+
+    it("passes a non-zero thinking budget through", async () => {
+      const config = await generationConfigFor({ thinkingBudgetTokens: 512 });
+
+      expect(config.thinkingConfig).toEqual({ thinkingBudget: 512 });
+    });
   });
 });

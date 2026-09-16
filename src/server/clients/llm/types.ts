@@ -25,6 +25,36 @@ export interface LlmRequest {
    * variety — the wrong trade when the failure mode is a fabricated client.
    */
   temperature?: number;
+  /**
+   * What shape the answer is, which is not the same question as what the
+   * prompt asks for.
+   *
+   * `"json"` is the default because the two original callers — §6's
+   * personalisation and the reply classifier — both parse an object, and
+   * asking for JSON at the API level removes the most common repair-retry
+   * cause. But a provider told to emit JSON emits a JSON *value*, so a prompt
+   * that asks for prose gets back a quoted string literal with `\n` and
+   * `—` escaped into it. That is what happened to every meeting brief
+   * written before 2026-09-16: correct content, stored unreadable.
+   *
+   * `"text"` is therefore not a relaxation of a safety rail. It is the
+   * accurate declaration for a call whose answer was never an object.
+   */
+  responseFormat?: "json" | "text";
+  /**
+   * Cap on hidden reasoning tokens, for models that bill thinking against the
+   * output ceiling. Gemini 2.5 does; Anthropic and Ollama do not, and ignore
+   * this.
+   *
+   * It exists because `maxOutputTokens` alone cannot express the constraint.
+   * Gemini's thinking expands to fill whatever budget is available — measured
+   * on 2026-09-16 at 1052 thought tokens against a 2048 ceiling and 3051
+   * against 8192 — so raising the ceiling buys proportionally less answer, and
+   * the brief kept failing with `MAX_TOKENS` at roughly a 7% margin. `0` turns
+   * thinking off, which for the brief was both faster (3.6s against 8s) and
+   * longer in actual prose.
+   */
+  thinkingBudgetTokens?: number;
   signal?: AbortSignal;
 }
 
