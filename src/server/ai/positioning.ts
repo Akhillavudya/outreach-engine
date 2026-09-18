@@ -56,15 +56,18 @@ export const identity = {
   email: "akhil@byfrontage.com",
   github: "https://github.com/Akhillavudya",
   /**
-   * The portfolio. Empty until it is deployed somewhere a stranger can open.
+   * The portfolio — live, and verified to load for a logged-out stranger
+   * (HTTP 200, 2026-09-19).
    *
-   * Empty is tolerated but not silent: {@link signOffLink} falls back to GitHub,
-   * which is live today, and {@link positioningWarnings} keeps saying so on
-   * every seed. The fallback exists because the alternative — refusing to seed
-   * at all — would block the whole system on a hosting task, and a real GitHub
-   * profile is a weaker destination than a portfolio, not a broken one.
+   * This is the Hostinger preview host rather than a custom domain. Moving it
+   * to one later changes this constant and nothing else, but the move is not
+   * free: an email already sent cannot be un-sent, so this host has to keep
+   * resolving — or redirect — after the switch.
+   *
+   * {@link signOffLink} prefers it over GitHub, so this is the one destination
+   * every email carries.
    */
-  portfolio: "",
+  portfolio: "https://blanchedalmond-hippopotamus-540741.hostingersite.com/",
   /** Where the degree is from. Real, and used as quiet support — never a brag. */
   school: "IIT Guwahati",
 } as const;
@@ -157,22 +160,55 @@ export interface ProofAsset {
 /**
  * The shipped inventory, in the order the model should prefer it.
  *
- * Ordering is not arbitrary. A founder trusts what they can click far more than
- * what they are told, so the linkable work comes first even where the private
- * work is larger. The private systems earn their place by being *operated*
- * rather than merely built — a system with real usage behind it answers a
- * different question than a portfolio project does.
+ * Ordering is not arbitrary, and it is deliberately not "linkable first". The
+ * reader is a founder being asked for work, and the question underneath that
+ * ask is whether this person carries something all the way to where a stranger
+ * pays for it. So the work that has been *run commercially* leads: clients
+ * delivered, calls made, a pipeline operated. A portfolio project answers "can
+ * you build it"; only the operated work answers "will you finish it and face a
+ * customer".
+ *
+ * Inside that grouping the linkable projects still sit above the private and
+ * embargoed ones, because a founder trusts what they can click.
  */
 export const proof: readonly ProofAsset[] = [
   {
-    key: "sage",
-    name: "Sage",
+    key: "clients",
+    name: "websites built and run for paying clients",
     summary:
-      "An agentic assistant that decides per turn whether to answer or reach for a tool — web search, a finance API, a calculator, or retrieval over a PDF you uploaded — and keeps its memory across restarts.",
+      "Local businesses I found by calling them myself, then sold, built, hosted and maintained the site for — including the search work afterwards, which is usually the part they were missing.",
     evidence:
-      "Retrieval quality measured on a 13-question harness: 100% hit-rate@4, 1.000 MRR. LangGraph over Groq Llama-3.1-8B, Qdrant for per-thread retrieval, Neon Postgres for memory, deployed serverless on Modal.",
-    url: "https://langgraph-rag-chatbot-ugm9xtvqqpggvo8vpcv9vf.streamlit.app/",
-    relevantTo: ["ai agents", "rag", "llm product", "chatbot", "genai"],
+      "Every one of them sourced from my own calling rather than a marketplace or an agency pipeline: 216 businesses reached by phone, 31 who asked to be sent something, and the ones who bought are still running on sites I maintain.",
+    url: null,
+    relevantTo: [
+      "sales",
+      "gtm",
+      "client work",
+      "web",
+      "seo",
+      "small business",
+      "operations",
+    ],
+  },
+  {
+    key: "leadgen",
+    name: "a lead-generation and calling system",
+    summary:
+      "Finds local businesses, grades how weak their web presence is, builds a call sheet, writes the follow-up message, and tracks every outcome — built for its operator, which was me.",
+    evidence:
+      "1,760 businesses in it across 9 cities, and 313 calls actually made through it. Not a demo: the outcomes in it are real calls I made, one row per dial.",
+    url: null,
+    relevantTo: ["sales", "gtm", "automation", "workflow", "operations", "growth"],
+  },
+  {
+    key: "outreach",
+    name: "the system that sent this email",
+    summary:
+      "A cold-outreach engine that writes each email from stored research, refuses to send when it has nothing specific to say, respects each recipient's local sending window, and books the meeting itself.",
+    evidence:
+      "Multi-tenant Next.js and Postgres with a separate pg-boss worker; every job idempotent; every AI prompt versioned in the database with no code fallback. It blocks its own low-confidence drafts rather than sending filler.",
+    url: null,
+    relevantTo: ["sales", "gtm", "automation", "workflow", "crm", "growth"],
   },
   {
     key: "nfl",
@@ -195,26 +231,6 @@ export const proof: readonly ProofAsset[] = [
     relevantTo: ["backend", "infrastructure", "devtools", "platform", "security"],
   },
   {
-    key: "outreach",
-    name: "the system that sent this email",
-    summary:
-      "A cold-outreach engine that writes each email from stored research, refuses to send when it has nothing specific to say, respects each recipient's local sending window, and books the meeting itself.",
-    evidence:
-      "Multi-tenant Next.js and Postgres with a separate pg-boss worker; every job idempotent; every AI prompt versioned in the database with no code fallback. It blocks its own low-confidence drafts rather than sending filler.",
-    url: null,
-    relevantTo: ["sales", "gtm", "automation", "workflow", "crm", "growth"],
-  },
-  {
-    key: "leadgen",
-    name: "a lead-generation and calling system",
-    summary:
-      "Finds local businesses, grades how weak their web presence is, builds a call sheet, writes the follow-up message, and tracks every outcome — built for its operator, which was me.",
-    evidence:
-      "1,760 businesses in it and 313 calls actually made through it. Not a demo: the call outcomes in it are real calls I made.",
-    url: null,
-    relevantTo: ["sales", "gtm", "automation", "workflow", "operations", "growth"],
-  },
-  {
     key: "materia",
     name: "an agentic platform for materials simulation",
     summary:
@@ -223,6 +239,32 @@ export const proof: readonly ProofAsset[] = [
       "~26K LOC. 100% tool-selection and argument accuracy across a 39-prompt suite at 2.09s mean latency, on a Gemini-to-Ollama failover chain.",
     url: null,
     relevantTo: ["ai agents", "tool use", "research", "scientific computing", "genai"],
+  },
+  {
+    key: "dklbo",
+    name: "an active-learning system for materials discovery",
+    summary:
+      "A search that chooses what to evaluate next instead of evaluating everything: a graph network encodes each candidate, a Gaussian process carries the uncertainty, and the acquisition function spends the budget where it learns the most.",
+    evidence:
+      "Found the best candidate in a 3,351-material pool while evaluating about 3% of it — 6.3x more efficient than random search over the same fixed pool. Second first-author manuscript in preparation.",
+    url: null,
+    relevantTo: [
+      "ml",
+      "research",
+      "optimisation",
+      "data science",
+      "scientific computing",
+    ],
+  },
+  {
+    key: "sage",
+    name: "a multi-tool RAG assistant",
+    summary:
+      "An assistant that decides per turn whether to answer directly or reach for a tool — web search, a live quote, a calculator, or retrieval over a PDF you uploaded — and keeps its memory across restarts.",
+    evidence:
+      "Retrieval measured on a 13-question harness: 100% hit-rate@4, 1.000 MRR. LangGraph over Groq Llama-3.1-8B, Qdrant for per-thread retrieval, Neon Postgres for memory.",
+    url: null,
+    relevantTo: ["rag", "chatbot", "llm product"],
   },
 ] as const;
 
@@ -246,6 +288,8 @@ export const neverClaim: readonly string[] = [
   "Never name a client, a company that was worked for, or a result delivered for one. No case studies, no testimonials, no revenue or traffic numbers attributed to a business.",
   "Never claim employment, an internship, or a role that is not the IIT Guwahati research internship. No 'I worked at', no 'I led a team at'.",
   "Never state a rate, salary expectation, price, or budget. Not even a range.",
+  "Never claim a review, a rating, a star count, a testimonial, or a Google Business profile. None of those exist yet. The client work may be described in my own words; it may never be evidenced by someone else's.",
+  "Never describe anything as live, deployed, hosted, or something the reader can try, unless the proof list gives that asset a link. An asset with no link is described in the past tense as work that was built — never as a door the reader can walk through.",
   "Never invent a number. Every figure available is in the proof list above; if a figure is not there, it does not exist and cannot be estimated or rounded up.",
   "Never claim to have used a technology the proof list does not mention, however likely it seems.",
   "Never say the recipient's company has a problem you have not been told about. You do not know their stack, their team, their hiring, or their roadmap beyond what the brief states.",

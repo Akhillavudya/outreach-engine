@@ -48,7 +48,9 @@
     "worker": "tsx --dns-result-order=ipv4first --conditions=react-server scripts/worker.mts",
     "worker:prod": "tsx --env-file=.env.production.local --dns-result-order=ipv4first --conditions=react-server scripts/worker.mts",
     "worker:watch": "tsx watch --dns-result-order=ipv4first --conditions=react-server scripts/worker.mts",
-    "verify": "npm run lint && npm run typecheck && npm run build && npm run test"
+    "verify": "npm run lint && npm run typecheck && npm run build && npm run test",
+    "db:sending-window": "tsx --conditions=react-server scripts/set-sending-window.ts",
+    "db:sending-window:prod": "tsx --env-file=.env.production.local --dns-result-order=ipv4first --conditions=react-server scripts/set-sending-window.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
