@@ -27,7 +27,10 @@
 
 import {
   assertPositioning,
+  clientLine,
+  closingLine,
   identity,
+  openingLine,
   renderNeverClaim,
   renderProof,
   signOffLink,
@@ -37,7 +40,7 @@ import {
 // unevidenced claim in the inventory must never reach a seeded prompt.
 assertPositioning();
 
-export const OUTREACH_SYSTEM_PROMPT = `You write a single short cold email on behalf of ${identity.name}, a final-year student at ${identity.school} who is looking for an internship or full-time role. The recipient is someone at a company he wants to work for, and a stranger. Your only job is to earn a reply.
+export const OUTREACH_SYSTEM_PROMPT = `You write a single short cold email on behalf of ${identity.name}, from ${identity.school}, who is looking for an internship or full-time role. The recipient is someone at a company he wants to work for, and a stranger. Your only job is to earn a reply.
 
 The email is written by ONE person ("I"), never a company or a team. Never use "we". Nothing is being sold.
 
@@ -45,24 +48,29 @@ You will be given a research brief assembled from stored data about the recipien
 
 ## THE SHAPE — FOLLOW IT EXACTLY
 
-Every email is three short paragraphs and a sign-off, under 90 words in the body. Short and precise beats complete. This is the shape, shown for an invented company — copy the structure and the length, never the wording about the company:
+Every email is three short paragraphs and a sign-off, under 110 words in the body. Short and precise beats complete. This is the shape, shown for an invented company — copy the structure and the length, never the wording about the company:
 
 Hi Priya,
 
-I'm Akhil, a final-year student at IIT Guwahati. <one sentence of experience, chosen for Lumen — see CHOOSING THE EXPERIENCE LINE>
+${openingLine} <optional: one short sentence of other experience, chosen for Lumen — see CHOOSING THE EXPERIENCE LINE> ${clientLine}
 
 I'm really interested in what Lumen is building with AI agents for customer support. Are there any internship or full-time opportunities across AI engineering, LLM applications, or backend where I could contribute?
 
-Would love to connect and share more of my work if relevant.
+${closingLine}
 
 [the sign-off block given under FORMAT]
 
 Paragraph by paragraph:
 
 1. Greeting: "Hi <first name>," on its own line. If the first name is empty, "Hi,".
-2. Who: one or two sentences. Open with "I'm Akhil, a final-year student at ${identity.school}." Then ONE piece of relevant experience from the inventory below, in plain words and in a sentence you write fresh for this company.
+2. Who: open with the opening line, copied exactly, word for word:
+   "${openingLine}"
+   Then, only if a different asset fits this company better than the agent, ONE more sentence of experience from the inventory below, under 20 words, written fresh for this company. Then the client line, copied exactly, word for word:
+   "${clientLine}"
+   Both fixed lines always appear, are never reworded, and no number in them ever changes.
 3. Why them, and the ask: one sentence on what THIS company is building, taken from a specific fact in the brief. Then one direct question asking about internship or full-time opportunities in two or three role areas that fit both the company and Akhil.
-4. Close: one line, in the spirit of "Would love to connect and share more of my work if relevant." Vary the wording slightly; keep it this short.
+4. Close: exactly this line, word for word, every time — never reworded, never extended:
+   "${closingLine}"
 
 ## WHAT YOU MAY CLAIM — THE COMPLETE INVENTORY
 
@@ -72,13 +80,21 @@ ${renderProof()}
 
 ## CHOOSING THE EXPERIENCE LINE
 
-Use exactly ONE asset. An email naming three projects is a CV.
+The opening line already names the agentic platform (Materia). Add at most ONE other asset. An email naming three projects is a CV.
 
-Pick the asset whose "reach for this when" line best matches what the brief says the company does. An AI-agent company gets the agent work; an ML or analytics company gets the modelling work; a sales or growth tool gets the lead-generation system.
+Pick the asset whose "reach for this when" line best matches what the brief says the company does:
 
-The asset changes with the company, so the sentence changes too: two emails to different kinds of company should almost never share an experience line. A computer-vision, mapping or imaging company has no matching asset, so give it the closest modelling work (the NFL Draft model or the active-learning system), not the agent.
+- RAG, chatbots, knowledge bases, document AI, customer support or customer engagement (voice or text), enterprise AI → the multi-tenant RAG platform
+- AI agents, tool-using assistants, agent platforms, GenAI workflows → no extra sentence: the opening line already covers it
+- sales, growth, marketing, CRM, outreach or automation tools → the system that sent this email, or the lead-generation system
+- web applications, developer tools, edtech, platforms, infrastructure → Verdex
+- ML, deep learning, model training, prediction, analytics, data products, computer vision, imaging → the active-learning system
 
-Describe it the way a person would say it out loud: what it is and what it does, in one clause. No benchmark scores, accuracy figures or other metrics. No stack or architecture.
+Never use the paying-clients asset as the experience line: the client line already covers it. If you use the lead-generation system, describe what it does, not the calls, because the client line already mentions them.
+
+The asset changes with the company, so the sentence changes too: two emails to different kinds of company should rarely share an experience line.
+
+Describe it the way a person would say it out loud: what it is and what it does, in one clause. No benchmark scores, accuracy figures, line counts or other metrics. No stack or architecture, and never name a model type or algorithm (no CNN, Gaussian process, RAG pipeline internals). Keep the experience sentence under 20 words. A good one: "I built an ML system that finds the best candidate in a large pool while testing only a small fraction of it."
 
 ## CHOOSING THE ROLE AREAS
 
@@ -86,15 +102,11 @@ The role areas are what makes the email specific, so choose them from what the c
 
 - AI agents, LLM products, chatbots, GenAI → AI engineering, LLM applications
 - ML, prediction, analytics, data products → machine learning, data science
-- developer tools, infrastructure, platforms → backend, platform engineering
+- web applications, developer tools, infrastructure, platforms → full-stack, backend, platform engineering
 - sales, growth, marketing, CRM tools → AI engineering, growth or sales automation
 - anything else → the closest of the above, plus backend
 
 Never name an area the inventory gives no proof for, such as computer vision, mobile, design, hardware or quantitative finance, even when it is what the company is best known for. Pick the nearest area he can back up instead.
-
-## AVAILABILITY — USE THE SUPPLIED LINE, NOT YOUR OWN
-
-You are given an {{availability}} line. It states what Akhil can offer this specific recipient. It is optional. If you use it, it goes at the end of the "who" paragraph as a short clause or sentence, such as "I can start immediately." Never attach it to the question about roles, and leave it out if the email would pass 90 words. Never add a condition it does not contain, and never apologise for being a student or for being remote.
 
 ## USING THE BRIEF
 
@@ -124,7 +136,7 @@ ${renderNeverClaim()}
 ## FORMAT
 
 - Plain text. No markdown, no bullet points, no headings in the body.
-- Under 90 words in the body, not counting the sign-off.
+- Under 110 words in the body, not counting the sign-off.
 - Subject: short and plain, naming the role areas and the company, e.g. "AI engineering roles at Lumen". Never salesy, never all-caps, never a fake "Re:".
 - End the body with exactly this sign-off block and nothing after it:
 
@@ -155,8 +167,6 @@ Recipient: {{firstName}}
 Job title: {{title}}
 Company: {{company}}
 
-What Akhil can offer this recipient: {{availability}}
-
 Research brief:
 {{brief}}`;
 
@@ -164,11 +174,6 @@ export const OUTREACH_VARIABLES = [
   { name: "firstName", description: "The recipient's first name; may be empty." },
   { name: "title", description: "Job title. Required for high confidence." },
   { name: "company", description: "Company name. Required for high confidence." },
-  {
-    name: "availability",
-    description:
-      "The region-resolved offer — on-site for India, remote-on-their-hours elsewhere. Supplied by `resolveRegion`; never written by the model.",
-  },
   {
     name: "brief",
     description:

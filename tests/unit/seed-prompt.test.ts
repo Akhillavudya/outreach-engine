@@ -6,7 +6,7 @@ import {
   OUTREACH_USER_TEMPLATE,
   OUTREACH_VARIABLES,
 } from "../../scripts/seed-prompt";
-import { proof, signOffLink } from "../../src/server/ai/positioning";
+import { clientLine, closingLine, openingLine, proof, signOffLink } from "../../src/server/ai/positioning";
 
 /**
  * What the seeded prompt is allowed to contain.
@@ -51,6 +51,7 @@ describe("outreach.first_touch — the pivot actually happened", () => {
     "web developer",
     "lose customers",
     "independent developer",
+    "NFL",
   ];
 
   // The portfolio now lives on a byfrontage.com subdomain, so the sign-off link
@@ -84,13 +85,32 @@ describe("outreach.first_touch — the pivot actually happened", () => {
   });
 
   it("keeps the first touch short and free of benchmark numbers", () => {
-    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/under 90 words/i);
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/under 110 words/i);
     expect(OUTREACH_SYSTEM_PROMPT).toMatch(/No benchmark scores/);
   });
 
   it("opens with a greeting and who Akhil is", () => {
     expect(OUTREACH_SYSTEM_PROMPT).toContain('"Hi <first name>,"');
-    expect(OUTREACH_SYSTEM_PROMPT).toContain("I'm Akhil, a final-year student at");
+    expect(OUTREACH_SYSTEM_PROMPT).toContain(openingLine);
+    expect(openingLine).toMatch(/^I'm Akhil, a student from IIT Guwahati/);
+    expect(openingLine).toContain("Research Intern: Materia");
+  });
+
+  it("closes on the operator's line, verbatim", () => {
+    expect(closingLine).toBe("Would love to connect and share my profile if relevant.");
+    expect(OUTREACH_SYSTEM_PROMPT).toContain(`exactly this line, word for word`);
+    expect(OUTREACH_SYSTEM_PROMPT).toContain(closingLine);
+  });
+
+  it("never calls Akhil final-year, except to forbid it", () => {
+    const mentions = OUTREACH_SYSTEM_PROMPT.match(/final-year/g) ?? [];
+    expect(mentions.length).toBe(1);
+    expect(OUTREACH_SYSTEM_PROMPT).toContain('Never say "final-year"');
+  });
+
+  it("carries the client line verbatim, with the portfolio's call count", () => {
+    expect(OUTREACH_SYSTEM_PROMPT).toContain(clientLine);
+    expect(clientLine).toContain("300+");
   });
 });
 
@@ -117,9 +137,10 @@ describe("outreach.first_touch — template and variables agree", () => {
     }
   });
 
-  it("takes the region-resolved offer as a variable, not a judgement", () => {
-    expect(OUTREACH_USER_TEMPLATE).toContain("{{availability}}");
-    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/USE THE SUPPLIED LINE, NOT YOUR OWN/);
+  it("offers no on-site work or start date", () => {
+    // The operator dropped the availability line; nothing may bring it back.
+    expect(OUTREACH_USER_TEMPLATE).not.toContain("{{availability}}");
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/Never offer on-site work/);
   });
 });
 

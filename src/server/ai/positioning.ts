@@ -205,19 +205,28 @@ export const proof: readonly ProofAsset[] = [
     summary:
       "A cold-outreach engine that writes each email from stored research, refuses to send when it has nothing specific to say, respects each recipient's local sending window, and books the meeting itself.",
     evidence:
-      "Multi-tenant Next.js and Postgres with a separate pg-boss worker; every job idempotent; every AI prompt versioned in the database with no code fallback. It blocks its own low-confidence drafts rather than sending filler.",
+      "53.5K lines of TypeScript and 1,017 tests; multi-tenant Next.js and Postgres with a separate pg-boss worker; every AI prompt versioned in the database. It blocks its own low-confidence drafts rather than sending filler.",
     url: null,
-    relevantTo: ["sales", "gtm", "automation", "workflow", "crm", "growth"],
+    relevantTo: ["sales", "gtm", "automation", "workflow", "crm", "growth", "ai saas"],
   },
   {
-    key: "nfl",
-    name: "the NFL Draft model",
+    key: "multirag",
+    name: "a multi-tenant RAG platform",
     summary:
-      "A gradient-boosting ensemble predicting draft outcomes from Combine data, deployed as a live API that returns a probability plus the SHAP factors behind it.",
+      "A Chatbase-style platform: each company uploads its own documents and gets a chatbot that answers only from them, with every company's data kept strictly separate from every other's.",
     evidence:
-      "0.829 OOF ROC AUC. Top 10% worldwide at GCI World 2026. Serving and training share one feature pipeline, so the model cannot drift between them.",
-    url: "https://github.com/Akhillavudya/nfl-draft-prediction",
-    relevantTo: ["ml", "data science", "prediction", "analytics", "modelling"],
+      "11.7K lines of Python and 179 tests, including tenant-isolation tests: every vector search is filtered by company and bot, with no unfiltered path. Async ingestion on Celery, retrieve-then-rerank, streamed answers with citations, usage metering and plan limits.",
+    url: null,
+    relevantTo: [
+      "rag",
+      "chatbot",
+      "enterprise ai",
+      "knowledge base",
+      "customer support",
+      "document ai",
+      "llm product",
+      "saas",
+    ],
   },
   {
     key: "verdex",
@@ -227,7 +236,16 @@ export const proof: readonly ProofAsset[] = [
     evidence:
       "Deployed on AWS EC2/ECR with GitHub Actions CI. Untrusted code runs under memory, CPU, PID and read-only-filesystem caps — the hard part was containment, not the editor.",
     url: "https://github.com/Akhillavudya/Online-Judge",
-    relevantTo: ["backend", "infrastructure", "devtools", "platform", "security"],
+    relevantTo: [
+      "web applications",
+      "full-stack",
+      "backend",
+      "infrastructure",
+      "devtools",
+      "edtech",
+      "platform",
+      "security",
+    ],
   },
   {
     key: "materia",
@@ -243,29 +261,41 @@ export const proof: readonly ProofAsset[] = [
     key: "dklbo",
     name: "an active-learning system for materials discovery",
     summary:
-      "A search that chooses what to evaluate next instead of evaluating everything: a graph network encodes each candidate, a Gaussian process carries the uncertainty, and the acquisition function spends the budget where it learns the most.",
+      "A search that chooses what to evaluate next instead of evaluating everything: a crystal-graph CNN I trained encodes each candidate, a Gaussian process carries the uncertainty, and the acquisition function spends the budget where it learns the most.",
     evidence:
       "Found the best candidate in a 3,351-material pool while evaluating about 3% of it — 6.3x more efficient than random search over the same fixed pool. Second first-author manuscript in preparation.",
     url: null,
     relevantTo: [
       "ml",
+      "deep learning",
+      "neural networks",
       "research",
       "optimisation",
       "data science",
       "scientific computing",
     ],
   },
-  {
-    key: "sage",
-    name: "a multi-tool RAG assistant",
-    summary:
-      "An assistant that decides per turn whether to answer directly or reach for a tool — web search, a live quote, a calculator, or retrieval over a PDF you uploaded — and keeps its memory across restarts.",
-    evidence:
-      "Retrieval measured on a 13-question harness: 100% hit-rate@4, 1.000 MRR. LangGraph over Groq Llama-3.1-8B, Qdrant for per-thread retrieval, Neon Postgres for memory.",
-    url: null,
-    relevantTo: ["rag", "chatbot", "llm product"],
-  },
 ] as const;
+
+/**
+ * The one line every first touch carries about commercial work, verbatim.
+ *
+ * Fixed rather than generated because it is the claim most likely to drift
+ * upward in a model's hands. "300+" matches the 313 calls the portfolio shows,
+ * which is the page every reader can click.
+ */
+export const clientLine =
+  "I've also sold AI-built websites to real clients, all found through 300+ cold calls I made myself.";
+
+/**
+ * The opening and closing lines of every first touch, verbatim — the operator's
+ * own wording. The opener names the research project because it is the one
+ * real AI project done in a role; it is named, never linked (see `neverClaim`).
+ */
+export const openingLine =
+  "I'm Akhil, a student from IIT Guwahati, with hands-on experience of a real AI project as a Research Intern: Materia, an AI agent that runs scientific simulations from plain English.";
+
+export const closingLine = "Would love to connect and share my profile if relevant.";
 
 /* -------------------------------------------------------------------------
  * The boundary
@@ -282,8 +312,10 @@ export const proof: readonly ProofAsset[] = [
  * reaching for something to say and the brief is thin.
  */
 export const neverClaim: readonly string[] = [
+  "Never say \"final-year\", a graduation year, or anything that frames Akhil as still finishing a degree. He is from IIT Guwahati; that is all the email says about his studies.",
+  "Never offer on-site work, relocation, a start date, or availability of any kind. The ask is the question about roles; nothing else is offered.",
   "Never mention an AI phone-receptionist product, or any voice agent. That project exists as architecture and scaffolding only — nothing runs. Describing it as built would be the one flatly false claim available.",
-  "Never link, name a repository for, or offer to show the materials-simulation platform or the Bayesian-optimisation research. Both are under embargo until publication. They may be described in words; they may never be pointed at.",
+  "Never link, name a repository for, or offer to show the materials-simulation platform or the Bayesian-optimisation research. Both are under embargo until publication. They may be described in words, and the platform may be called \"Materia\" as the opening line does; neither may ever be pointed at.",
   "Never name a client, a company that was worked for, or a result delivered for one. No case studies, no testimonials, no revenue or traffic numbers attributed to a business.",
   "Never claim employment, an internship, or a role that is not the IIT Guwahati research internship. No 'I worked at', no 'I led a team at'.",
   "Never state a rate, salary expectation, price, or budget. Not even a range.",
