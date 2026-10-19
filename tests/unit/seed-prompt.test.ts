@@ -53,8 +53,12 @@ describe("outreach.first_touch — the pivot actually happened", () => {
     "independent developer",
   ];
 
+  // The portfolio now lives on a byfrontage.com subdomain, so the sign-off link
+  // legitimately contains the old trading name. The prose must not.
+  const prose = OUTREACH_SYSTEM_PROMPT.replaceAll(signOffLink(), "");
+
   it.each(dead)("no longer mentions %s", (phrase) => {
-    expect(OUTREACH_SYSTEM_PROMPT).not.toContain(phrase);
+    expect(prose).not.toContain(phrase);
   });
 
   it("forbids the one project that is not built", () => {
@@ -68,10 +72,25 @@ describe("outreach.first_touch — the pivot actually happened", () => {
     expect(OUTREACH_SYSTEM_PROMPT).toMatch(/Do NOT include a link anywhere in the prose/);
   });
 
-  it("refuses to ask whether they are hiring", () => {
-    // A closed question whose default answer is no, sent to someone who has
-    // not yet been given a reason to say yes.
-    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/Do NOT ask whether they are hiring/);
+  it("asks about roles in areas chosen from the company, not a fixed list", () => {
+    // The operator's reference email: one direct question about internship or
+    // full-time openings, scoped to two or three areas that fit the company.
+    expect(OUTREACH_SYSTEM_PROMPT).toContain("internship or full-time opportunities");
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/## CHOOSING THE ROLE AREAS/);
+    // …and never an area there is no proof for, however well it fits them.
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(
+      /Never name an area the inventory gives no proof for/,
+    );
+  });
+
+  it("keeps the first touch short and free of benchmark numbers", () => {
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/under 90 words/i);
+    expect(OUTREACH_SYSTEM_PROMPT).toMatch(/No benchmark scores/);
+  });
+
+  it("opens with a greeting and who Akhil is", () => {
+    expect(OUTREACH_SYSTEM_PROMPT).toContain('"Hi <first name>,"');
+    expect(OUTREACH_SYSTEM_PROMPT).toContain("I'm Akhil, a final-year student at");
   });
 });
 

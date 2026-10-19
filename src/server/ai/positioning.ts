@@ -57,17 +57,16 @@ export const identity = {
   github: "https://github.com/Akhillavudya",
   /**
    * The portfolio — live, and verified to load for a logged-out stranger
-   * (HTTP 200, 2026-09-19).
+   * (HTTP 200, 2026-10-19).
    *
-   * This is the Hostinger preview host rather than a custom domain. Moving it
-   * to one later changes this constant and nothing else, but the move is not
-   * free: an email already sent cannot be un-sent, so this host has to keep
-   * resolving — or redirect — after the switch.
+   * Moved off the Hostinger preview host, which carried no reputation of its
+   * own and helped put the Phase 4 test mail in Gmail's spam folder. On the
+   * sending domain, the link and the From address now vouch for each other.
    *
    * {@link signOffLink} prefers it over GitHub, so this is the one destination
    * every email carries.
    */
-  portfolio: "https://blanchedalmond-hippopotamus-540741.hostingersite.com/",
+  portfolio: "https://akhil.byfrontage.com/",
   /** Where the degree is from. Real, and used as quiet support — never a brag. */
   school: "IIT Guwahati",
 } as const;
