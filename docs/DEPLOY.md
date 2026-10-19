@@ -88,9 +88,9 @@ behind every query on every server-rendered page; this repository's
 one region, so that is the choice rather than a preference. Host the database
 somewhere else and `vercel.json` has to move with it.
 
-Postgres 16 matches `docker-compose.yml`, so development, CI and production run
-the same major version. Neon will offer 18; nothing here needs it, and version
-parity is worth more than a version number.
+Use an isolated Neon database or native PostgreSQL for development. Docker
+Desktop is not required. Use native backup client tools at least as new as the
+server. CI's PostgreSQL service runs on GitHub's runner, not on your PC.
 
 1. Sign up at <https://neon.tech> and create a project, with the region and
    Postgres version above.
@@ -261,7 +261,7 @@ npm run worker:prod
 ```
 
 That flag-loads `.env.production.local` ahead of `.env.local`, so the worker
-talks to Neon while `npm run dev` still talks to local Docker Postgres. The
+talks to Neon while `npm run dev` uses your separate development database. The
 precedence is deliberate and documented in `scripts/load-env.ts` — real
 environment variables win, and `--env-file` sets them before the loader runs.
 
@@ -316,13 +316,15 @@ Every variable in that block is required, and two of them are surprising:
 wrote. A mismatch shows up as every send failing to decrypt, not as a startup
 error.
 
-On Fly, then: `fly deploy` and `fly logs`.
+On Fly, then: `fly deploy --remote-only` and `fly logs`. Remote builds require
+no Docker Desktop on your PC.
 
 Healthy startup looks the same in either place — a few JSON lines ending in a
 `worker started` message listing the queues it registered. Then reload
-`/api/health` on the app: the `queue` component should now be `ok`. That check
-reads pg-boss's own tables, so it goes green for a worker on your laptop exactly
-as it does for one on Fly. It is the proof that the two halves found each other.
+`/api/health` on the app: the `worker` component must be `up` with a fresh
+heartbeat. `queue: up` only proves database access, not that jobs are being
+processed. Confirm the worker is hosted on Fly before relying on processing
+while your PC is off.
 
 **`fly.toml` in one paragraph:** exactly one machine, no public HTTP service (the
 worker listens on nothing — giving a process that holds decrypted OAuth tokens a
@@ -390,7 +392,7 @@ Roughly 4 seconds and 4 MB at 80,000 rows. `docs/RUNBOOK.md` has the restore
 procedure, which has been performed rather than described.
 
 **Deploying changes.** App: push to the default branch; Vercel builds it.
-Worker: `fly deploy`. They are independent — but a migration that the new worker
+Worker: `fly deploy --remote-only`. They are independent — but a migration that the new worker
 code needs must be applied before that worker starts. Run `npm run db:migrate`
 against the direct URL first, then deploy both.
 

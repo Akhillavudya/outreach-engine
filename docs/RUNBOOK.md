@@ -430,10 +430,14 @@ measured, so you can tell "it is working" from "it has hung".
 ### Taking a backup
 
 ```bash
-npm run db:backup
+npm run db:backup:prod  # Neon, using .env.production.local
 ```
 
-Writes `backups/outreach-<timestamp>.dump` (custom format, compressed) and prints
+Uses `DIRECT_DATABASE_URL` with native PostgreSQL client tools (PG_BIN or
+PG_DUMP can override discovery). `npm run db:backup` instead uses development
+settings. Neither command falls back to Docker or redirects the destination.
+
+Writes `backups/<database>-<timestamp>.dump` (custom format, compressed) and prints
 the size and a row count per table. It refuses to overwrite an existing file and
 refuses to write a zero-byte one.
 
@@ -464,11 +468,23 @@ npm run db:restore -- --file backups/outreach-<timestamp>.dump --target outreach
 
 `--file` may be omitted, in which case it takes the newest dump in `backups/`.
 
-It creates the target, installs `citext` and `pgcrypto`, restores, then compares
+It creates the target, restores the archive including extensions, then compares
 row counts table by table against the source and **exits non-zero on any
 mismatch**. Measured: **5.9 s**, all 29 tables matching. It leaves the scratch
 database in place — deliberately, so you can look inside it — and prints the
-command to drop it when you are done.
+name to remove in pgAdmin when you are done. Restore errors fail immediately.
+The maintenance connection prefers `DIRECT_DATABASE_URL`; explicitly configure
+the intended destination before a drill. See `docs/NO_DOCKER.md`.
+
+Against Neon: `npm run db:restore:prod -- --target neondb_restore_check`.
+Drilled 2026-10-19 from `neondb-2026-10-18T17-14-48.dump`: 37.5 s, 30 tables,
+1,723 rows, every table matching except one new login in `sessions`.
+
+The restore is `pg_restore --file=- | psql --set=ON_ERROR_STOP=1`, in one
+transaction, so it needs `psql` as well as `pg_restore`. It is a pipe rather
+than `pg_restore --dbname` because `pg_restore` 17+ always emits
+`SET transaction_timeout = 0`, which Neon's PostgreSQL 16 rejects. When the
+target is older than 17 that one line is dropped from the script.
 
 A mismatch is only a failure if the source has not changed since the dump was
 taken; against a live system, compare with the counts the *backup* printed rather

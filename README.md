@@ -54,10 +54,12 @@ the email answers the timezone question before it is asked. See `resolveRegion`.
 ## Requirements
 
 - Node.js 22+
-- Docker Desktop (for local Postgres; must be running before `npm run db:up`)
+- An isolated Neon development database or native PostgreSQL (no Docker Desktop)
+- Native PostgreSQL client tools for backups and restores
 
-Nothing else. Every external service this project uses has a free tier that does
-not require a credit card — see [`docs/FREE_TIER.md`](./docs/FREE_TIER.md).
+Daily use of `https://app.byfrontage.com` needs only a browser. Production data
+is in Neon. See [`docs/NO_DOCKER.md`](./docs/NO_DOCKER.md) for setup and the
+current worker status. Cloud hosting may incur charges.
 
 ## Getting started
 
@@ -66,7 +68,9 @@ npm ci
 cp .env.example .env.local
 ```
 
-Fill in the three secrets in `.env.local`:
+Set `DATABASE_URL` and `DIRECT_DATABASE_URL` to an empty development database
+(never production). For a new development environment, fill in these secrets;
+preserve the existing secrets when maintaining an existing environment:
 
 ```bash
 openssl rand -base64 32   # AUTH_SECRET
@@ -80,7 +84,7 @@ until Phase 4, and `ollama` is the one provider that needs no key at boot.
 Then:
 
 ```bash
-npm run db:up        # postgres 16 on localhost:5433, plus outreach_test
+npm run db:check     # verify your Neon development or native PostgreSQL connection
 npm run db:migrate   # apply migrations
 npm run dev          # http://localhost:3000
 npm run worker       # separate terminal — nothing sends without it
@@ -105,10 +109,10 @@ load balancer does not pull the app for a transient hiccup.
 | `npm run build`            | Production build                                         |
 | `npm run verify`           | lint → typecheck → build → unit tests (run before commit) |
 | `npm run test`             | Unit tests. Hermetic: no Docker, no DB, no network        |
-| `npm run test:integration` | Integration tests against real Postgres. Needs `db:up`    |
+| `npm run test:integration` | Integration tests against a separate PostgreSQL test DB |
 | `npm run test:e2e`         | Playwright, against a production build                    |
 | `npm run format`           | Prettier write                                            |
-| `npm run db:up` / `db:down`| Start / stop local Postgres                              |
+| `npm run db:check` / `db:check:prod` | Read-only database connection check |
 | `npm run db:generate`      | Generate a migration from schema changes                 |
 | `npm run db:migrate`       | Apply pending migrations                                 |
 | `npm run db:studio`        | Drizzle Studio                                           |
@@ -118,6 +122,7 @@ load balancer does not pull the app for a transient hiccup.
 | `npm run leads:check`      | Prove the Apollo and Hunter keys work, and show what quota is left |
 | `npm run leads:source`     | Search Apollo or Hunter into the lead database. `--dry-run` first |
 | `npm run db:backup`        | `pg_dump -Fc` to `backups/`, with per-table row counts     |
+| `npm run db:backup:prod`   | Back up Neon using `.env.production.local` and native tools |
 | `npm run db:restore`       | Restore into a **named** target and compare row counts     |
 
 ## Architecture
@@ -350,17 +355,18 @@ npm run test
 ```
 
 Integration tests migrate and run against the throwaway `outreach_test`
-database, which is created by `scripts/init-db.sql` on first `db:up`:
+database. Create it in your native PostgreSQL installation or a separate empty
+Neon test project, then set `TEST_DATABASE_URL` in `.env.test.local`. The tests
+apply migrations and delete test data; never use a production database:
 
 ```bash
-npm run db:up
 npm run test:integration
 ```
 
 ## Deployment
 
 Three pieces: the database on **Neon**, the app on **Vercel**, the worker on
-**Fly.io**. All free tier. `docs/DEPLOY.md` walks through it in order, including
+**Fly.io**. Check provider billing before deploying. `docs/DEPLOY.md` walks through it in order, including
 the two variables that only the worker needs and the one that has to be right
 before the first send.
 
@@ -370,12 +376,13 @@ docs/RUNBOOK.md    # when something breaks: five procedures, each tested
 ```
 
 The worker's image is `Dockerfile.worker` and its machine is `fly.toml`. The app
-needs neither — Vercel builds from the repository.
+needs neither — Vercel builds from the repository. Use `fly deploy --remote-only`
+to build the worker on Fly without installing Docker Desktop on your PC.
 
 Backups are your own, not just the provider's:
 
 ```bash
-npm run db:backup
+npm run db:backup:prod  # Neon; native PostgreSQL client tools
 npm run db:restore -- --target outreach_restore_check   # verify it, monthly
 ```
 

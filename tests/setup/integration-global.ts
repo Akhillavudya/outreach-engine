@@ -22,8 +22,8 @@ export async function setup(): Promise<void> {
     await sql.end({ timeout: 5 });
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `Integration tests need Postgres at ${TEST_DATABASE_URL}.\n` +
-        `Start it with: npm run db:up\n` +
+      `Integration tests need a separate PostgreSQL test database.\n` +
+        `Set TEST_DATABASE_URL in .env.test.local to native PostgreSQL or an isolated Neon test database.\n` +
         `Underlying error: ${reason}`,
     );
   }

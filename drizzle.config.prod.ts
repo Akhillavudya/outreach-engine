@@ -30,7 +30,7 @@ function loadEnvFile(path: string): void {
 }
 
 // Production first. `loadEnvFile` never overwrites a key that is already set,
-// so this is what stops `.env.local`'s Docker Postgres from winning.
+// so this is what stops `.env.local`'s development database from winning.
 loadEnvFile(".env.production.local");
 
 /**

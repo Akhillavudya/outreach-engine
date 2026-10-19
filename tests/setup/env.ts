@@ -20,9 +20,11 @@ function loadEnvFile(path: string): void {
   }
 }
 
+loadEnvFile(".env.test.local");
+
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
-  "postgresql://outreach:outreach@localhost:5433/outreach_test";
+  "postgresql://outreach:outreach@127.0.0.1:5432/outreach_test";
 
 /** Points the process at the throwaway test database and fills in fake secrets. */
 export function applyTestEnv(): void {

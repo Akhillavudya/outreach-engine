@@ -17,7 +17,7 @@ import { existsSync } from "node:fs";
  * against the production database from a development machine by passing
  * `--env-file=.env.production.local`. Those values are in `process.env` before
  * this module executes, so the `.env.local` below cannot pull the worker back
- * to the local Docker Postgres — which, for a process that sends real mail, is
+ * to the development database — which, for a process that sends real mail, is
  * the difference between a test send and a live campaign hitting the wrong
  * database.
  */

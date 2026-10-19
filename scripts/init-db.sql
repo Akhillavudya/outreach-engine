@@ -1,4 +1,6 @@
--- Runs once, on first creation of the Docker volume.
+-- Optional native development setup. Run with psql against an EMPTY dev DB
+-- after creating the outreach role. Migrations also install the extensions.
+-- Never execute this file against production.
 --
 -- citext backs the case-insensitive uniqueness the data model needs on
 -- companies.domain and leads.email (Section 4). pgcrypto gives us gen_random_*

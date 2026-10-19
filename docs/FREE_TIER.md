@@ -1,5 +1,9 @@
 # Free-tier substitutions
 
+> Historical hosting notes: the Docker development setup described below was
+> retired on 2 October 2026. Use [NO_DOCKER.md](NO_DOCKER.md) for current setup.
+> Check providers for current pricing and quotas before provisioning services.
+
 `PLAN.md` §2 names several paid services. This project runs entirely on free
 tiers instead. This file records what was swapped, why, and what the swap costs
 in capability — so the decision can be reversed deliberately rather than

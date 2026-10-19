@@ -52,6 +52,11 @@ separately, with the commit messages `PLAN.md` §8 specifies.
 
 ## D4 — Docker Compose instead of Testcontainers
 
+**Superseded 2026-10-02:** local Docker Compose and its startup commands were
+removed. Development/tests use native PostgreSQL or separate Neon databases.
+Production continues using Neon. GitHub CI containers and Fly remote builds
+run in the cloud and do not require Docker Desktop. See `NO_DOCKER.md`.
+
 **`PLAN.md` §2 says:** Vitest integration tests against real Postgres via
 Testcontainers **or** a `test` schema.
 
@@ -67,8 +72,8 @@ per run without weakening the guarantee that tests hit real Postgres.
 
 ## D5 — Extensions live in migration 0000
 
-`scripts/init-db.sql` installs `citext` and `pgcrypto` when the local Docker
-volume is first created. A hosted database (Neon, a CI service container) never
+`scripts/init-db.sql` optionally installs `citext` and `pgcrypto` for native
+development setup. A hosted database (Neon, a CI service container) never
 runs that file, so migration `0000_init_extensions.sql` installs them again,
 idempotently. Every environment reaches the same starting state by the same
 path.

@@ -1,12 +1,13 @@
 // Must come first: src/env.ts parses at module load.
 import "./load-env";
 
-import { mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
   databaseName,
   humanBytes,
+  maintenanceUrl,
   resolvePgTool,
   runPg,
   tableCounts,
@@ -44,19 +45,18 @@ function stamp(): string {
 }
 
 async function main(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set.");
+  const url = maintenanceUrl();
 
   const database = databaseName(url);
   const tool = await resolvePgTool("pg_dump");
 
   const out = resolve(arg("out") ?? `${DEFAULT_DIR}/${database}-${stamp()}.dump`);
+  if (existsSync(out)) throw new Error(`Refusing to overwrite existing backup: ${out}`);
   mkdirSync(resolve(out, ".."), { recursive: true });
 
   console.log(`backing up "${database}"`);
-  console.log(
-    `  using   ${tool.viaDocker ? `${tool.command} (container)` : tool.command}`,
-  );
+  console.log(`  using   ${tool.command}`);
+  console.log(`  host    ${new URL(url).hostname}`);
   console.log(`  to      ${out}`);
 
   const startedAt = Date.now();
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   const result = await runPg(
     tool,
     [
-      urlForTool(url, tool),
+      urlForTool(url),
       "--format=custom",
       // Level 6 is pg_dump's default and a sensible middle; the difference
       // between 6 and 9 on this data is seconds of CPU for a few percent.
@@ -106,7 +106,9 @@ async function main(): Promise<void> {
   if (populated.length === 0) console.log("  (all empty)");
 
   console.log(`\nVerify it restores before you need it:`);
-  console.log(`  npm run db:restore -- --file ${out} --target ${database}_restore_check`);
+  console.log(
+    `  See docs/RUNBOOK.md; explicitly select an isolated restore destination.`,
+  );
 }
 
 main()

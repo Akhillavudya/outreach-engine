@@ -9,8 +9,10 @@ import postgres from "postgres";
 import {
   databaseName,
   humanBytes,
+  maintenanceUrl,
   resolvePgTool,
-  runPg,
+  restoreArchive,
+  supportsTransactionTimeout,
   tableCounts,
   urlForTool,
 } from "./pg";
@@ -78,8 +80,7 @@ function compare(
 }
 
 async function main(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set.");
+  const url = maintenanceUrl();
 
   const target = arg("target");
   if (!target) {
@@ -109,13 +110,11 @@ async function main(): Promise<void> {
   const file = resolve(arg("file") ?? latestBackup());
   if (!existsSync(file)) throw new Error(`No such backup: ${file}`);
 
-  const tool = await resolvePgTool("pg_restore");
+  const tools = await Promise.all([resolvePgTool("pg_restore"), resolvePgTool("psql")]);
 
   console.log(`restoring into "${target}"`);
   console.log(`  from    ${file} (${humanBytes(statSync(file).size)})`);
-  console.log(
-    `  using   ${tool.viaDocker ? `${tool.command} (container)` : tool.command}`,
-  );
+  console.log(`  using   ${tools.map((tool) => tool.command).join(" | ")}`);
 
   const admin = postgres(url, { max: 1, connect_timeout: 10, onnotice: () => {} });
   const startedAt = Date.now();
@@ -128,40 +127,24 @@ async function main(): Promise<void> {
     await admin.unsafe(`drop database if exists "${target}" with (force)`);
     await admin.unsafe(`create database "${target}"`);
 
-    // D5's rule, again: a fresh database has run neither `init-db.sql` nor any
-    // migration, and the dump's tables reference these types.
-    const fresh = postgres(urlForTool(url, { ...tool, viaDocker: false }, target), {
-      max: 1,
-      connect_timeout: 10,
-      onnotice: () => {},
+    // The archive creates its extensions. Any restore error is a failure,
+    // even if table row counts happen to match afterward.
+    const [setting] = await admin<{ version: string }[]>`
+      select current_setting('server_version_num') as version
+    `;
+    const result = await restoreArchive(file, urlForTool(url, target), {
+      stripTransactionTimeout: !supportsTransactionTimeout(Number(setting?.version)),
     });
-    try {
-      await fresh.unsafe("create extension if not exists citext");
-      await fresh.unsafe("create extension if not exists pgcrypto");
-    } finally {
-      await fresh.end({ timeout: 5 });
-    }
 
-    // The archive arrives on stdin rather than as a path. `pg_restore` may be
-    // running inside the container, where a Windows host path is a file that
-    // does not exist — see `runPg`.
-    //
-    // No `--exit-on-error`: the default is to continue, which is what is wanted
-    // here because the two extensions created above are in the dump as well and
-    // their "already exists" is expected. The row comparison below is the real
-    // verdict, and it is a far better one than pg_restore's exit code.
-    const result = await runPg(
-      tool,
-      [`--dbname=${urlForTool(url, tool, target)}`, "--no-owner", "--no-acl"],
-      { stdinFile: file },
-    );
+    if (result.code !== 0)
+      throw new Error(`restore exited ${result.code}\n${result.stderr}`);
 
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
 
     console.log(`\nrestored in ${seconds}s`);
     if (result.stderr.trim()) {
       const lines = result.stderr.trim().split("\n");
-      console.log(`  ${lines.length} line(s) from pg_restore, e.g.:`);
+      console.log(`  ${lines.length} line(s) from pg_restore/psql, e.g.:`);
       for (const line of lines.slice(0, 3)) console.log(`    ${line}`);
     }
 
@@ -170,9 +153,7 @@ async function main(): Promise<void> {
      * ------------------------------------------------------------ */
 
     const source = await tableCounts(url);
-    const restored = await tableCounts(
-      urlForTool(url, { ...tool, viaDocker: false }, target),
-    );
+    const restored = await tableCounts(urlForTool(url, target));
 
     const differences = compare(source, restored);
     const total = [...restored.values()].reduce((sum, n) => sum + n, 0);
@@ -198,9 +179,7 @@ async function main(): Promise<void> {
 
     console.log(`\nEvery table matches the live database. The backup is restorable.`);
     console.log(`\nDrop the scratch database when you are done:`);
-    console.log(
-      `  docker exec outreach-postgres psql -U outreach -c 'drop database ${target}'`,
-    );
+    console.log(`  Use pgAdmin on the verified destination to remove only "${target}".`);
   } finally {
     await admin.end({ timeout: 5 });
   }
