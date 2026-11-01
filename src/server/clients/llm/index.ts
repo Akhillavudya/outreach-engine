@@ -2,6 +2,7 @@ import { serverEnv } from "@/env";
 
 import { createAnthropicProvider } from "./anthropic";
 import { createGeminiProvider } from "./gemini";
+import { parseGeminiKeys } from "./gemini-keys";
 import { createOllamaProvider } from "./ollama";
 import type { LlmProvider } from "./types";
 
@@ -22,13 +23,13 @@ export function createLlmProvider(): LlmProvider {
 
   switch (env.LLM_PROVIDER) {
     case "gemini": {
-      if (!env.GEMINI_API_KEY) {
-        throw new Error("LLM_PROVIDER=gemini requires GEMINI_API_KEY.");
+      const apiKeys = parseGeminiKeys(env.GEMINI_API_KEY, env.GEMINI_API_KEYS);
+      if (apiKeys.length === 0) {
+        throw new Error(
+          "LLM_PROVIDER=gemini requires GEMINI_API_KEY or GEMINI_API_KEYS.",
+        );
       }
-      return createGeminiProvider({
-        apiKey: env.GEMINI_API_KEY,
-        model: env.GEMINI_MODEL,
-      });
+      return createGeminiProvider({ apiKeys, model: env.GEMINI_MODEL });
     }
     case "anthropic": {
       if (!env.ANTHROPIC_API_KEY) {

@@ -49,6 +49,21 @@ const serverSchema = z.object({
    */
   LLM_PROVIDER: z.enum(["gemini", "anthropic", "ollama"]).default("gemini"),
   GEMINI_API_KEY: z.string().min(1).optional(),
+  /**
+   * Additional Gemini keys, tried in order when an earlier one is out of quota.
+   *
+   * Separated by commas, whitespace or newlines, so a list pasted out of a
+   * password manager works without reformatting. `GEMINI_API_KEY` stays the
+   * first key when both are set, which keeps every existing deployment's
+   * behaviour identical until a second key is actually added.
+   *
+   * This exists because the free tier's ceiling is a *daily* request count per
+   * project, not a rate: once it is reached, waiting does not help and every
+   * generation for the rest of the day fails. A second project's key is the
+   * only thing that does help, so the provider needs more than one to reach
+   * for. See `src/server/clients/llm/gemini-keys.ts`.
+   */
+  GEMINI_API_KEYS: z.string().optional(),
   GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-5"),
@@ -105,12 +120,18 @@ const clientSchema = z.object({
  * the first generation job three hours later.
  */
 function checkProviderKeys(v: z.infer<typeof serverSchema>, ctx: z.RefinementCtx) {
-  if (v.LLM_PROVIDER === "gemini" && !v.GEMINI_API_KEY) {
+  // Either variable satisfies this: a deployment may carry its whole pool in
+  // GEMINI_API_KEYS and never set the singular form.
+  if (
+    v.LLM_PROVIDER === "gemini" &&
+    !v.GEMINI_API_KEY &&
+    !(v.GEMINI_API_KEYS ?? "").trim()
+  ) {
     ctx.addIssue({
       code: "custom",
       path: ["GEMINI_API_KEY"],
       message:
-        "required when LLM_PROVIDER=gemini (free key: https://aistudio.google.com/apikey)",
+        "required when LLM_PROVIDER=gemini — set GEMINI_API_KEY, or several in GEMINI_API_KEYS (free key: https://aistudio.google.com/apikey)",
     });
   }
   if (v.LLM_PROVIDER === "anthropic" && !v.ANTHROPIC_API_KEY) {
