@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { HunterClient, HunterDomainSearch } from "@/server/clients/hunter";
 
-import { createHunterSource, hunterToRawLead, toDomain } from "./hunter";
+import { createHunterSource, hunterToRawLead, rankForOutreach, toDomain } from "./hunter";
+import { timezoneForCountry } from "./timezones";
 import type { RawLead } from "./types";
 
 function domainResult(overrides: Partial<HunterDomainSearch> = {}): HunterDomainSearch {
@@ -344,5 +345,173 @@ describe("hunterSource discovery", () => {
       expect.objectContaining({ limit: 100 }),
       undefined,
     );
+  });
+});
+
+/*
+ * The three behaviours a credit-capped run depends on: the cap itself, the
+ * order it picks within, and the timezone that decides when the lead is
+ * written to. A regression in any of them is silent — the run still succeeds,
+ * it just spends the month's allowance on the wrong people or mails them at
+ * four in the morning.
+ */
+
+/** A company with a spread of seniorities, in a deliberately unhelpful order. */
+function crowdedCompany(): HunterDomainSearch {
+  return domainResult({
+    domain: "northgate.io",
+    organization: "Northgate",
+    country: "GB",
+    city: "London",
+    emails: [
+      {
+        value: "support@northgate.io",
+        type: "personal",
+        confidence: 99,
+        first_name: "Tom",
+        last_name: "Reed",
+        position: "Support Specialist",
+        seniority: "junior",
+      },
+      {
+        value: "priya@northgate.io",
+        type: "personal",
+        confidence: 71,
+        first_name: "Priya",
+        last_name: "Shah",
+        position: "Co-Founder & CEO",
+        seniority: "executive",
+      },
+      {
+        value: "dana@northgate.io",
+        type: "personal",
+        confidence: 88,
+        first_name: "Dana",
+        last_name: "Okoro",
+        position: "Head of Growth",
+        // Deliberately absent: the title has to carry the ranking.
+        seniority: null,
+      },
+    ],
+  });
+}
+
+describe("timezoneForCountry", () => {
+  it("maps the countries this outreach actually targets", () => {
+    expect(timezoneForCountry("GB")).toBe("Europe/London");
+    expect(timezoneForCountry("DE")).toBe("Europe/Berlin");
+    expect(timezoneForCountry("IN")).toBe("Asia/Kolkata");
+  });
+
+  it("does not care how the provider cased it", () => {
+    expect(timezoneForCountry(" gb ")).toBe("Europe/London");
+  });
+
+  it("returns null rather than guessing, so the mailbox zone is the fallback", () => {
+    expect(timezoneForCountry("ZZ")).toBeNull();
+    expect(timezoneForCountry("United Kingdom")).toBeNull();
+    expect(timezoneForCountry(null)).toBeNull();
+    expect(timezoneForCountry("")).toBeNull();
+  });
+});
+
+describe("hunterToRawLead timezone", () => {
+  it("derives the lead timezone from the company country", () => {
+    const result = crowdedCompany();
+    expect(hunterToRawLead(result.emails![1]!, result).timezone).toBe("Europe/London");
+  });
+
+  it("leaves it null when the country is one nobody mapped", () => {
+    const result = domainResult({ country: "ZZ" });
+    expect(hunterToRawLead(result.emails![0]!, result).timezone).toBeNull();
+  });
+});
+
+describe("rankForOutreach", () => {
+  it("puts the decision-maker above a more deliverable junior", () => {
+    const order = rankForOutreach(crowdedCompany().emails!).map((e) => e.value);
+    // Priya on 71 beats Tom on 99, and Dana ranks on her title alone.
+    expect(order).toEqual([
+      "priya@northgate.io",
+      "dana@northgate.io",
+      "support@northgate.io",
+    ]);
+  });
+
+  it("breaks ties on confidence", () => {
+    const ranked = rankForOutreach([
+      { value: "low@a.com", seniority: "executive", confidence: 60 },
+      { value: "high@a.com", seniority: "executive", confidence: 95 },
+    ]);
+    expect(ranked.map((e) => e.value)).toEqual(["high@a.com", "low@a.com"]);
+  });
+
+  it("does not mutate what it was given", () => {
+    const emails = crowdedCompany().emails!;
+    const before = emails.map((e) => e.value);
+    rankForOutreach(emails);
+    expect(emails.map((e) => e.value)).toEqual(before);
+  });
+});
+
+describe("perCompany", () => {
+  it("keeps everyone when it is not set, which is the old behaviour", async () => {
+    const source = createHunterSource({ client: stubClient([crowdedCompany()]) });
+    const leads = await collect(source, { domains: ["northgate.io"], limit: 10 });
+    expect(leads).toHaveLength(3);
+  });
+
+  it("spends a credit on a company and takes one person from it", async () => {
+    const source = createHunterSource({ client: stubClient([crowdedCompany()]) });
+    const leads = await collect(source, {
+      domains: ["northgate.io"],
+      limit: 10,
+      perCompany: 1,
+    });
+    expect(leads).toHaveLength(1);
+    expect(leads[0]!.email).toBe("priya@northgate.io");
+    expect(leads[0]!.timezone).toBe("Europe/London");
+  });
+
+  it("reaches one lead per company instead of filling up from the first", async () => {
+    const second = domainResult({
+      domain: "harlow.co.uk",
+      country: "GB",
+      emails: [
+        {
+          value: "sam@harlow.co.uk",
+          type: "personal",
+          confidence: 90,
+          position: "Founder",
+          seniority: "executive",
+        },
+      ],
+    });
+    const source = createHunterSource({
+      client: stubClient([crowdedCompany(), second]),
+    });
+    const leads = await collect(source, {
+      domains: ["northgate.io", "harlow.co.uk"],
+      limit: 2,
+      perCompany: 1,
+    });
+    expect(leads.map((lead) => lead.email)).toEqual([
+      "priya@northgate.io",
+      "sam@harlow.co.uk",
+    ]);
+  });
+
+  it("falls to the next person rather than wasting the credit on nobody", async () => {
+    // Priya is the most senior but sits below the threshold. The old order
+    // picked her, dropped her, and yielded nothing for a paid-for company.
+    const source = createHunterSource({ client: stubClient([crowdedCompany()]) });
+    const leads = await collect(source, {
+      domains: ["northgate.io"],
+      limit: 10,
+      perCompany: 1,
+      minConfidence: 80,
+    });
+    expect(leads).toHaveLength(1);
+    expect(leads[0]!.email).toBe("dana@northgate.io");
   });
 });

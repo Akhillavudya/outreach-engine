@@ -7,6 +7,7 @@
  *   npm run leads:source -- --source hunter --domains acme.com,foo.io --seniority executive --limit 25
  *   npm run leads:source -- --source hunter --discover "B2B services for small businesses" \
  *       --headcount 1-10,11-50 --country IN --hiring --limit 25
+ *   npm run leads:source -- --source hunter --country GB --hiring --per-company 1 --limit 22
  *   npm run leads:source:prod -- --source hunter --domains acme.com --limit 10
  *
  * ## Why a script and not a page
@@ -239,6 +240,9 @@ function hunterParams(limit: number): Record<string, unknown> {
       : {}),
     seniority: listOption("seniority"),
     department: listOption("department"),
+    // Absent leaves the adapter's default, which is to keep everybody Hunter
+    // holds at the domain — see `perCompany` in sources/hunter.ts.
+    ...(option("per-company") ? { perCompany: numberOption("per-company", 1) } : {}),
     includeGeneric: flag("include-generic"),
     minConfidence: option("min-confidence") ? Number(option("min-confidence")) : 0,
     limit,
@@ -264,8 +268,20 @@ async function listCompanies(params: Record<string, unknown>): Promise<void> {
     );
   }
 
+  const maxCompanies = Number(discover.maxCompanies ?? 25);
+
   const hunter = createHunterClient({ apiKey: serverEnv().HUNTER_API_KEY! });
-  const companies = await hunter.discover(discover);
+  /*
+   * `limit` has to be set from `maxCompanies` here, exactly as `discoverDomains`
+   * does it. The discovery params carry the operator's ceiling as
+   * `maxCompanies`, which is this script's name for it; `discover()` reads
+   * `limit` and nothing else, so handing it the params object unchanged sent no
+   * limit at all and let Hunter apply its own default page size. The preview
+   * then listed a different number of companies than the run it is previewing —
+   * which defeats the only reason this mode exists, since the operator budgets
+   * credits against the count printed below.
+   */
+  const companies = await hunter.discover({ ...discover, limit: maxCompanies });
 
   console.log("");
   console.log("Discovery is free — no credits were spent.");
@@ -278,7 +294,7 @@ async function listCompanies(params: Record<string, unknown>): Promise<void> {
   // The same selection the real run makes, so the estimate below is the truth.
   const willSearch = selectDiscoverable(companies, {
     includeGeneric: Boolean(params.includeGeneric),
-    maxCompanies: Number(discover.maxCompanies ?? 25),
+    maxCompanies,
   });
   const chosen = new Set(willSearch.map((c) => c.domain));
 
@@ -376,7 +392,11 @@ async function main(): Promise<void> {
       "Hunter needs either companies or a description of them." +
         "\n" +
         "  --domains acme.com,foo.io\n" +
-        '  --discover "B2B services" --headcount 1-10,11-50 --country IN --hiring',
+        '  --discover "B2B services" --headcount 1-10,11-50 --country IN --hiring' +
+        "\n" +
+        "Add --per-company 1 to keep one person per company, which is what" +
+        "\n" +
+        "makes a search credit buy one lead rather than twenty.",
     );
   }
 

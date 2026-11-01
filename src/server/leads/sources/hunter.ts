@@ -10,6 +10,7 @@ import {
 } from "@/server/clients/hunter";
 import { serverEnv } from "@/env";
 
+import { timezoneForCountry } from "./timezones";
 import type { LeadSource, RawLead, SourceAvailability, SourceContext } from "./types";
 
 /**
@@ -127,6 +128,21 @@ export const hunterSearchParamsSchema = z
     includeGeneric: z.boolean().default(false),
     /** Hunter's own deliverability score, 0–100. Rows below this are skipped. */
     minConfidence: z.number().int().min(0).max(100).default(0),
+    /**
+     * How many people to keep from each company. Null keeps everyone.
+     *
+     * The cap exists because a search credit buys a *company*, not a person:
+     * Hunter charges once for `domain-search` and then answers with everybody
+     * it holds there, which on a fifty-person company is comfortably twenty
+     * addresses. Left uncapped, a run with `limit: 22` could spend two credits
+     * and fill all twenty-two slots from two companies — and writing to five
+     * colleagues at one address is both a worse pitch and the fastest way to
+     * be reported as spam by a single annoyed recipient.
+     *
+     * With `perCompany: 1` the run instead reaches twenty-two companies, and
+     * {@link rankForOutreach} decides which one person that is.
+     */
+    perCompany: z.number().int().positive().max(100).nullable().default(null),
     /** Total across every domain, not per domain. */
     limit: z.number().int().positive().max(1_000),
   })
@@ -174,6 +190,13 @@ export function hunterToRawLead(
     linkedinUrl: found.linkedin ?? null,
     city: domain.city ?? null,
     country: domain.country ?? null,
+    /*
+     * Derived, because Hunter has no timezone field — only the company's
+     * country. Without it `resolveTimezone` falls back to the mailbox's zone
+     * and a London lead is written to on Kolkata's clock. See `./timezones`
+     * for what the mapping can and cannot promise.
+     */
+    timezone: timezoneForCountry(domain.country),
     company: {
       name: domain.organization ?? null,
       domain: domain.domain ?? null,
@@ -289,6 +312,78 @@ export function selectDiscoverable(
     .slice(0, options.maxCompanies);
 }
 
+/** Hunter's own `seniority` values, best first. */
+const SENIORITY_RANK: Readonly<Record<string, number>> = {
+  executive: 0,
+  senior: 1,
+  junior: 2,
+};
+
+/**
+ * Titles that mean "can decide to hire you", for the common case where Hunter
+ * knows the person's position but left `seniority` null.
+ *
+ * Measured against real `domain-search` answers: `seniority` is absent far more
+ * often than `position` is, so ranking on `seniority` alone pushes a founder
+ * whose record happens to be thin below a junior whose record is complete —
+ * which is the exact opposite of what the ranking is for. Ordered most senior
+ * first and tested in order, so "Head of Engineering" scores on `head of`
+ * rather than falling through.
+ */
+const DECIDER_TITLES: readonly (readonly [RegExp, number])[] = [
+  [/\b(founder|co-?founder|owner|proprietor)\b/, 0],
+  [/\b(ceo|cto|coo|cmo|cfo|cpo|chief)\b/, 0],
+  [/\b(president|managing director|partner)\b/, 0],
+  [/\b(vp|vice president|head of|director)\b/, 1],
+  [/\b(manager|lead|principal)\b/, 1],
+];
+
+/**
+ * How senior one address looks, lowest number first. Unknown sorts last.
+ *
+ * `seniority` is Hunter's own judgement and is trusted when present; the title
+ * is only consulted when it is not. Both failing means rank 3, which sorts
+ * below every classified person but still above nothing — an unclassified
+ * address is a worse guess, not a disqualification, and on a small company it
+ * is sometimes the only address there is.
+ */
+function seniorityRank(email: HunterFoundEmail): number {
+  const declared = email.seniority?.trim().toLowerCase();
+  if (declared && declared in SENIORITY_RANK) return SENIORITY_RANK[declared]!;
+
+  const position = email.position?.trim().toLowerCase();
+  if (position) {
+    for (const [pattern, rank] of DECIDER_TITLES) {
+      if (pattern.test(position)) return rank;
+    }
+  }
+
+  return 3;
+}
+
+/**
+ * The people at one company, ordered by who is worth writing to first.
+ *
+ * Seniority decides it, and deliverability only breaks ties: a founder on a
+ * confidence of 72 is a better use of the one slot than a support agent on 99,
+ * because the pitch needs somebody who can say yes more than it needs a
+ * guaranteed inbox. Among people of equal seniority the most deliverable
+ * address wins, and among those Hunter's own order is kept — `sort` is stable,
+ * so this never reshuffles two addresses it has no reason to separate.
+ *
+ * Exported so the test suite can assert the order directly, without inferring
+ * it from which lead a capped run happened to yield.
+ */
+export function rankForOutreach(
+  emails: readonly HunterFoundEmail[],
+): readonly HunterFoundEmail[] {
+  return [...emails].sort((a, b) => {
+    const bySeniority = seniorityRank(a) - seniorityRank(b);
+    if (bySeniority !== 0) return bySeniority;
+    return (b.confidence ?? 0) - (a.confidence ?? 0);
+  });
+}
+
 export function createHunterSource(
   options: HunterSourceOptions = {},
 ): LeadSource<HunterSearchParams> {
@@ -356,16 +451,31 @@ export function createHunterSource(
           ctx.signal,
         );
 
-        for (const found of result.emails ?? []) {
-          if (yielded >= params.limit) return;
-          if (!found.value) continue;
-          if (
-            typeof found.confidence === "number" &&
-            found.confidence < params.minConfidence
-          ) {
-            continue;
-          }
+        /*
+         * Filter, then rank, then cap — and that order is load-bearing.
+         *
+         * `minConfidence` has to apply before the cap rather than inside the
+         * yield loop as it used to: with `perCompany: 1` the old order could
+         * pick the single most senior person, discard them for being below the
+         * threshold, and yield nobody — having already paid for a company that
+         * had a perfectly good second choice.
+         */
+        const usable = (result.emails ?? []).filter(
+          (found) =>
+            Boolean(found.value) &&
+            !(
+              typeof found.confidence === "number" &&
+              found.confidence < params.minConfidence
+            ),
+        );
 
+        const chosen =
+          params.perCompany === null
+            ? usable
+            : rankForOutreach(usable).slice(0, params.perCompany);
+
+        for (const found of chosen) {
+          if (yielded >= params.limit) return;
           yielded += 1;
           yield hunterToRawLead(found, result);
         }
