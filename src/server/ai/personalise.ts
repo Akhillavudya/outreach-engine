@@ -35,6 +35,26 @@ import {
  * function from the worker process, where none of those imports exist.
  */
 
+/**
+ * Output ceiling for a generation, set here rather than left to the provider
+ * default of 2048.
+ *
+ * The email itself is under 120 words and its JSON envelope is small, so this
+ * is not headroom for the answer — it is headroom for Gemini 2.5's thinking,
+ * which bills against the same ceiling and expands to fill whatever is free
+ * (`LlmRequest.thinkingBudgetTokens` records the measurements). A long system
+ * prompt leaves the thinking less room, and past a certain prompt length the
+ * reply comes back `MAX_TOKENS` with a half-written object every single time.
+ *
+ * Measured 2026-11-02: the UK/EU first-touch prompt — a ~16k-character system
+ * message — failed on every lead at 2048 and succeeded on every lead at this
+ * value. Raising the ceiling was chosen over turning thinking off, because
+ * thinking off would change the output of the India campaign that is already
+ * running and has earned a reply; a ceiling the model never reaches changes
+ * nothing for a prompt that already fits.
+ */
+const GENERATION_MAX_OUTPUT_TOKENS = 8_192;
+
 export interface GenerateOptions {
   /** Defaults to the active version of {@link OUTREACH_PROMPT}. */
   promptId?: string;
@@ -184,6 +204,7 @@ export async function generateForLead(
   const first = await provider.complete({
     system: prompt.systemPrompt,
     user: userMessage,
+    maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
     signal: options.signal,
   });
 
@@ -199,6 +220,7 @@ export async function generateForLead(
     const retry = await provider.complete({
       system: prompt.systemPrompt,
       user: `${userMessage}\n\n---\n\n${repairInstruction(parsed.reason, first.text)}`,
+      maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
       signal: options.signal,
     });
 
