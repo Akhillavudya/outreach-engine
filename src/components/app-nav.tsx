@@ -6,6 +6,7 @@ import {
   Coins,
   FileText,
   FlaskConical,
+  House,
   Inbox,
   ListChecks,
   Megaphone,
@@ -63,6 +64,8 @@ const COLLAPSED_COOKIE = "oe-nav-collapsed";
  * neighbours.
  */
 const LINKS: { href: string; label: string; icon: LucideIcon }[] = [
+  // The morning check: will mail go out today, and what is waiting on me.
+  { href: "/", label: "Today", icon: House },
   { href: "/leads", label: "Leads", icon: Users },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/inbox", label: "Inbox", icon: Inbox },
@@ -194,7 +197,7 @@ export function AppNav({
       >
         <div className="flex h-12 shrink-0 items-center gap-1 border-b border-sidebar-border px-2">
           <Link
-            href="/leads"
+            href="/"
             className={cn(
               "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1",
               collapsed && "sm:flex-none sm:justify-center sm:px-0",
@@ -250,7 +253,10 @@ export function AppNav({
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2"
         >
           {LINKS.map((link) => {
-            const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
+            const active =
+              link.href === "/"
+                ? pathname === "/"
+                : pathname === link.href || pathname.startsWith(`${link.href}/`);
             const Icon = link.icon;
             return (
               <Link

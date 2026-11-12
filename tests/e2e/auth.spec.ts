@@ -44,7 +44,8 @@ test.describe("phase 1 authentication", () => {
   }) => {
     await page.goto("/");
 
-    await expect(page.getByText(/not signed in/i)).toBeVisible();
-    await expect(page.getByRole("link", { name: /sign in with google/i })).toBeVisible();
+    // The Today page is console-only: a signed-out visitor is sent to sign in.
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole("heading", { name: "Today" })).toHaveCount(0);
   });
 });

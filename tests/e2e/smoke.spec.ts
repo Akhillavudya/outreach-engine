@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("phase 0 shell", () => {
-  test("status page renders dark by default with one h1", async ({ page }) => {
-    await page.goto("/");
+  test("sign-in page renders dark by default with one h1", async ({ page }) => {
+    await page.goto("/login");
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("OutreachEngine");
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
